@@ -2,3 +2,14 @@ __pycache__
 .DS_Store
 quizzes/*.txt
 !quizzes/sample.txt
+
+# Private question bank (answers!) — never commit
+bank/
+
+# Fetch scripts for real quizzes compute the answers: keep them out too
+quizzes/fetch/*
+!quizzes/fetch/quizfetch.py
+!quizzes/fetch/python_age.py
+!quizzes/fetch/snapshots/
+quizzes/fetch/snapshots/*
+!quizzes/fetch/snapshots/python_age.json

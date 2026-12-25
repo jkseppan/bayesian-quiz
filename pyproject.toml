@@ -17,6 +17,7 @@ dependencies = [
 
 [project.scripts]
 bayesian-quiz = "bayesian_quiz:main"
+bayesian-quiz-check = "bayesian_quiz.check:main"
 
 [build-system]
 requires = ["uv_build>=0.9.18,<0.12.0"]

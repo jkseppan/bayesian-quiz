@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import io
 import json
+import logging
 import os
 import secrets
 import time
@@ -18,6 +19,7 @@ from fastapi import Cookie, Depends, FastAPI, Form, HTTPException, Request, stat
 from fastapi.responses import (
     FileResponse,
     HTMLResponse,
+    PlainTextResponse,
     RedirectResponse,
     Response,
     StreamingResponse,
@@ -43,6 +45,8 @@ async def _lifespan(_app: FastAPI):
     for gm in games.values():
         await gm.shutdown()
 
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(title="Bayesian Quiz", lifespan=_lifespan)
 
@@ -237,6 +241,10 @@ class _BadSlug(Exception):
     pass
 
 
+class _BadQuizFile(Exception):
+    """The quiz file exists but cannot be parsed."""
+
+
 def _get_game(request: Request) -> tuple[str, GameManager]:
     slug = _get_slug(request)
     if not slug:
@@ -245,11 +253,24 @@ def _get_game(request: Request) -> tuple[str, GameManager]:
         return slug, get_or_create_game(slug)
     except FileNotFoundError:
         raise _BadSlug(f"Quiz not found: {slug}") from None
+    except ValueError as exc:
+        logger.error("Quiz file %r cannot be parsed: %s", slug, exc)
+        raise _BadQuizFile(slug) from None
 
 
 @app.exception_handler(_BadSlug)
 async def _bad_slug_handler(request: Request, exc: _BadSlug):
     return RedirectResponse(url="/", status_code=302)
+
+
+@app.exception_handler(_BadQuizFile)
+async def _bad_quiz_file_handler(request: Request, exc: _BadQuizFile):
+    # Players and the projector must never see the parse error: it can quote the file.
+    return PlainTextResponse(
+        "This quiz cannot be loaded: its question file has an error.\n"
+        "Organiser: run `just check-quiz <code>` to see what is wrong.\n",
+        status_code=503,
+    )
 
 
 # --- SSE Endpoint ---
@@ -385,6 +406,16 @@ async def quizmaster(request: Request):
             request,
             "control_pick.html",
             {"quizzes": list_quizzes(), "error": f"Quiz not found: {slug}"},
+        )
+    except ValueError as exc:
+        return templates.TemplateResponse(
+            request,
+            "control_pick.html",
+            {
+                "quizzes": list_quizzes(),
+                "error": f"Quiz file {slug} has an error: {exc}. "
+                f"Run `just check-quiz {slug}` for the full list.",
+            },
         )
     return templates.TemplateResponse(
         request,

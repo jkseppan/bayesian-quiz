@@ -81,11 +81,73 @@ Question, Factoid, and Intro fields support a small subset of markup:
 
 ### Choosing Scale
 
-`Scale` controls how harshly scores are penalized for being far off. A rule of thumb: set `Scale` to roughly the standard deviation you'd expect from a well-calibrated expert. If you expect typical answers to be within ±10 years, use `Scale: 10.0`. Smaller scale = steeper penalty for missing.
+`Scale` controls how harshly scores are penalized for being far off: `points = 100 * exp(-CRPS / Scale)`.
+
+Set it from what a *well-informed* player in the room would answer, not by feel. Estimate that player's standard deviation (how far off would a thoughtful person who knows the field typically be?) and write it in the file as `Sigma`. The checker then plays the question in a simulated room and tells you whether `Scale` fits:
+
+```sh
+just check-quiz myquiz -v
+```
+
+The simulated room (`src/bayesian_quiz/room.py`) has three kinds of player: well-informed (error about `Sigma`, honest about it), typical (2.5 times further off, somewhat overconfident) and guessing (6 times further off, overconfident). A good `Scale` gives the median well-informed player 60 to 90 points; the checker suggests the round number that gives about 75. With that, typical players land around 50 and guessers around 20, so knowledge shows on the leaderboard without anyone scoring zero all night. As a rule of thumb this comes out at about 1.6 times `Sigma`.
+
+A simulated room gives a first `Scale`. The real test is a real room: if the best players of the night sat well below 60 on a question, its `Sigma` was too small.
+
+Keep the numbers comfortable: the uncertainty input on the phones does not go below 0.1 and results are shown with one decimal. Ask for percent instead of a fraction, milliseconds instead of seconds, so that `Scale` is at least about 1.
 
 ### Good questions
 
-- Have a definitive numerical answer you can verify
+- Have one definitive numerical answer that a stranger can reproduce from a primary source or by running code. Say according to whom, as of when, which version, in which unit.
+- Can be *estimated*, not only recalled: the best ones nobody knows, but a thoughtful person can reason towards them, and the truth is a little surprising. Avoid anything a phone search answers in five seconds.
+- Stand alone: the `Intro` is gone when the timer starts, so the `Question` must not say "that limit" or "this dataset".
+- Are readable in about eight seconds (the checker warns above 220 characters).
+- Fit a normal distribution: plausible guesses within about a factor of three of the truth. If guesses would span orders of magnitude, ask for the exponent ("Answer as a power of ten, 10^x (x can be fractional). What is x?"), a ratio, a share or a per-person figure.
+- Close the pedant's exits: "how many times as large" (not "times larger"), "one-sided", "first file uploaded in 2022" (not "released in 2022").
+- Come with a factoid that adds something beyond the answer.
+
+### Notes for the organiser
+
+The app reads the six fields above and ignores any other. The checker understands these extra ones, which are handy to keep next to a question:
+
+| Field | Description |
+|-------|-------------|
+| `Sigma` | A well-informed player's standard deviation; lets the checker judge `Scale` |
+| `Source` | Where the answer comes from |
+| `As-Of` | The date the answer was read |
+| `Tolerance` | How far today's value may drift from `Answer` before the checker calls it stale |
+| `Fetch` | Path (relative to the quiz file) of a script that prints today's answer |
+| `Id`, `Theme`, `Kind`, `Checked` | Free-form bookkeeping |
+
+### Answers that change over time
+
+Some answers move: ages, download counts, "today". Give such a question a small fetch script and the checker will bring the answer up to date on the day:
+
+```
+Question: How many years old is Python today?
+Answer: 35.8
+Unit: years
+Scale: 10.0
+Tolerance: 0.05
+Fetch: fetch/python_age.py
+```
+
+```sh
+just check-quiz myquiz --fetch            # compare Answer with today's value
+just check-quiz myquiz --fetch --update   # rewrite stale Answer lines in the file
+just check-quiz myquiz --replay           # offline: every script must reproduce its stored snapshot
+```
+
+A fetch script declares the URLs it reads and a function that turns the responses into the number; see `quizzes/fetch/python_age.py` and the helper `quizzes/fetch/quizfetch.py`. Run a script with `--save snapshots/<name>.json` once to store what it fetched; `--replay` then proves, without the network, that the script still produces the stored value. Scripts for real quizzes compute the answers, so everything in `quizzes/fetch/` except the helper and the sample is git-ignored.
+
+### Check a quiz before the night
+
+```sh
+just check-quiz myquiz
+```
+
+reads the file exactly as the app will and reports every problem with its line number: unparsable blocks, a non-numeric `Answer`, a missing or non-positive `Scale`, unbalanced markup, overlong text, duplicate questions, a `Scale` that does not fit `Sigma`, a stale live answer. It exits non-zero on errors (`--strict`: also on warnings). A quiz file with an error no longer takes the app down: players see a plain "cannot be loaded" page and the quizmaster's pick page shows what is wrong.
+
+If you upload a corrected file under a quiz code that has already been opened, press **Reset** in the quizmaster panel: the game then re-reads the file. (Or use a new code.)
 
 ## Running a quiz session
 
@@ -129,6 +191,16 @@ just dev          # run dev server
 just test         # run test suite
 just simulate 20  # simulate 20 players against local server
 ```
+
+### Building a question bank
+
+`tools/bank.py` is the pipeline used to build a large private bank of questions with subagents: writers draft questions with a source or a computation; blind checkers, who see only the text that goes on the projector, must reproduce each answer from a primary source; a blind panel of simulated players answers with a mean and a sigma, which sets `Sigma` and `Scale`; failures are repaired and checked again by a fresh checker. The prompts are in `tools/prompts/`, the organiser's browse-pick-export page in `tools/page/`.
+
+```sh
+uv run tools/bank.py --help
+```
+
+The bank itself lives in `bank/`, which is git-ignored like real quiz files: it holds the answers, and this repository is public.
 
 ## Deploying to Railway
 
@@ -207,7 +279,9 @@ just exe-quiz <slug> path/to.txt # explicit source path
 This `scp`'s the file to `/opt/bayesian-quiz/quizzes/<slug>.txt` on the VM.
 `list_quizzes()` and `load_quiz()` re-read the directory on every request, so
 the new quiz shows up in the quizmaster's pick page immediately — no restart
-needed. Same slug rules as Railway: lowercase letters, digits, underscores or
+needed. If the code had already been opened, the running game keeps the old
+questions until you press Reset in the quizmaster panel. Run
+`just check-quiz <slug>` before uploading. Same slug rules as Railway: lowercase letters, digits, underscores or
 hyphens, 1–64 characters.
 
 ### Routine ops

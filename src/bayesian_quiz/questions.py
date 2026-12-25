@@ -2,6 +2,7 @@
 
 import os
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
 from bayesian_quiz.state import Question
@@ -11,69 +12,82 @@ QUIZZES_DIR = Path(__file__).parent.parent.parent / "quizzes"
 _SAFE_SLUG = re.compile(r"^[a-z0-9_-]{1,64}$")
 
 
+@dataclass(frozen=True)
+class QuizBlock:
+    """One question as written in the file: lower-cased field names and where they are."""
+
+    fields: dict[str, str]
+    line: int  # 1-based line number of the block's first line
+    field_lines: dict[str, int]  # field name -> 1-based line number where it starts
+
+
 def parse_quiz_file(text: str) -> list[Question]:
     """Parse quiz file text into Question objects.
 
     Format: RFC 822-like headers separated by blank lines.
     Required fields: Question, Answer
-    Optional fields: Unit, Scale, Factoid
+    Optional fields: Unit, Scale, Factoid, Intro. Other fields are ignored, so a file can
+    carry notes such as Source next to each question.
     """
-    questions: list[Question] = []
-    for block in _split_blocks(text):
-        fields = _parse_block(block)
-        if not fields:
-            continue
-        if "question" not in fields:
-            raise ValueError(f"Missing 'Question' field in block: {block!r}")
-        if "answer" not in fields:
-            raise ValueError(f"Missing 'Answer' field in block: {block!r}")
+    return [question_from_block(block) for block in parse_quiz_blocks(text)]
+
+
+def question_from_block(block: QuizBlock) -> Question:
+    fields = block.fields
+    where = f"question starting on line {block.line}"
+    if "question" not in fields:
+        raise ValueError(f"Missing 'Question' field in {where}")
+    if "answer" not in fields:
+        raise ValueError(f"Missing 'Answer' field in {where}")
+    try:
+        answer = float(fields["answer"])
+    except ValueError:
+        raise ValueError(f"Bad number for Answer: {fields['answer']!r} in {where}") from None
+    scale = 10.0
+    if "scale" in fields:
         try:
-            answer = float(fields["answer"])
+            scale = float(fields["scale"])
         except ValueError:
-            raise ValueError(f"Bad number for Answer: {fields['answer']!r}") from None
-        scale = 10.0
-        if "scale" in fields:
-            try:
-                scale = float(fields["scale"])
-            except ValueError:
-                raise ValueError(f"Bad number for Scale: {fields['scale']!r}") from None
-        questions.append(Question(
-            text=fields["question"],
-            answer=answer,
-            unit=fields.get("unit", ""),
-            fun_fact=fields.get("factoid", ""),
-            scale=scale,
-            intro=fields.get("intro", ""),
-        ))
-    return questions
+            raise ValueError(f"Bad number for Scale: {fields['scale']!r} in {where}") from None
+    return Question(
+        text=fields["question"],
+        answer=answer,
+        unit=fields.get("unit", ""),
+        fun_fact=fields.get("factoid", ""),
+        scale=scale,
+        intro=fields.get("intro", ""),
+    )
 
 
-def _split_blocks(text: str) -> list[str]:
-    blocks: list[str] = []
-    current: list[str] = []
-    for line in text.splitlines():
+def parse_quiz_blocks(text: str) -> list[QuizBlock]:
+    """Split quiz file text into blocks of fields, keeping line numbers."""
+    blocks: list[QuizBlock] = []
+    current: list[tuple[int, str]] = []
+    for number, line in enumerate([*text.splitlines(), ""], start=1):
         if line.strip() == "":
             if current:
-                blocks.append("\n".join(current))
+                block = _parse_block(current)
+                if block.fields:
+                    blocks.append(block)
                 current = []
         else:
-            current.append(line)
-    if current:
-        blocks.append("\n".join(current))
+            current.append((number, line))
     return blocks
 
 
-def _parse_block(block: str) -> dict[str, str]:
+def _parse_block(lines: list[tuple[int, str]]) -> QuizBlock:
     fields: dict[str, str] = {}
+    field_lines: dict[str, int] = {}
     current_key: str | None = None
     current_value_lines: list[str] = []
 
-    for line in block.splitlines():
+    for number, line in lines:
         if ":" in line and not line[0].isspace():
             if current_key is not None:
                 fields[current_key] = " ".join(current_value_lines).strip()
             key, _, value = line.partition(":")
             current_key = key.strip().lower()
+            field_lines[current_key] = number
             current_value_lines = [value.strip()]
         elif current_key is not None:
             current_value_lines.append(line.strip())
@@ -81,7 +95,7 @@ def _parse_block(block: str) -> dict[str, str]:
     if current_key is not None:
         fields[current_key] = " ".join(current_value_lines).strip()
 
-    return fields
+    return QuizBlock(fields=fields, line=lines[0][0], field_lines=field_lines)
 
 
 def load_quiz(slug: str) -> list[Question]:
