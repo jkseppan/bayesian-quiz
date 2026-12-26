@@ -136,6 +136,7 @@ NICKNAMES = [
 ]
 
 KNOWN_ANSWERS = {
+    "How tall is the tower of the Helsinki Olympic Stadium, in metres?": 72.71,
     "How many years old is Python today?": 35.8,
     "How many contributors does scikit-learn have on GitHub?": 3100.0,
     "What is the mass of the Higgs boson in GeV?": 125.25,

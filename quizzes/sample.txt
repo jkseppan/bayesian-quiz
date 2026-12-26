@@ -1,3 +1,12 @@
+Practice: yes
+Question: How tall is the tower of the Helsinki Olympic Stadium, in metres?
+Answer: 72.71
+Unit: m
+Sigma: 15
+Scale: 25.0
+Factoid: The story goes that the height matches Matti Järvinen's winning javelin throw
+  at the 1932 Olympics. World Athletics doubts the story, but not the height.
+
 Question: How many years old is Python today?
 Answer: 35.8
 Unit: years

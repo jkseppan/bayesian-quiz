@@ -5,7 +5,7 @@
 
 # Bayesian Quiz
 
-A real-time pub quiz for data scientists where players estimate numerical answers with uncertainty. Instead of just guessing a number, players submit a mean (μ) and standard deviation (σ). Scoring rewards **calibrated confidence** using the Continuous Ranked Probability Score (CRPS) — being right matters, but so does knowing how sure you are.
+A real-time pub quiz for data scientists where players estimate numerical answers with uncertainty. Instead of just guessing a number, players submit a mean (μ) and standard deviation (σ) — or, on log-normal questions, a best guess and a "times or divide by" factor. Scoring rewards **calibrated confidence** using the Continuous Ranked Probability Score (CRPS) — being right matters, but so does knowing how sure you are.
 
 ---
 
@@ -67,6 +67,8 @@ Questions are defined in a vaguely rfc822-like format, separated by blank lines.
 | `Unit` | yes | Unit label shown on the answer (e.g. `years`, `GeV`) |
 | `Scale` | yes | CRPS normalization factor — see below |
 | `Factoid` | no | Fun fact revealed after the answer |
+| `Distribution` | no | `lognormal` for a positive quantity whose guesses span orders of magnitude: players give a best guess and a "times or divide by" factor (3 means within a factor of 3). Default: `normal` |
+| `Practice` | no | `yes` for a warm-up: scored and shown, but never in the standings, and no leaderboard after it |
 
 ### Mini-markup in question text
 
@@ -81,19 +83,19 @@ Question, Factoid, and Intro fields support a small subset of markup:
 
 ### Choosing Scale
 
-`Scale` controls how harshly scores are penalized for being far off: `points = 100 * exp(-CRPS / Scale)`.
+`Scale` controls how harshly scores are penalized for being far off: `points = 100 * exp(-CRPS / Scale)`. CRPS is in the question's own units for both distributions (log-normal questions use the exact log-normal CRPS).
 
-Set it from what a *well-informed* player in the room would answer, not by feel. Estimate that player's standard deviation (how far off would a thoughtful person who knows the field typically be?) and write it in the file as `Sigma`. The checker then plays the question in a simulated room and tells you whether `Scale` fits:
+Set it from what a *well-informed* player in the room would answer, not by feel. Estimate that player's standard deviation (how far off would a thoughtful person who knows the field typically be?) and write it in the file as `Sigma` (on a `lognormal` question, their "times or divide by" factor). The checker then plays the question in a simulated room and tells you whether `Scale` fits:
 
 ```sh
 just check-quiz myquiz -v
 ```
 
-The simulated room (`src/bayesian_quiz/room.py`) has three kinds of player: well-informed (error about `Sigma`, honest about it), typical (2.5 times further off, somewhat overconfident) and guessing (6 times further off, overconfident). A good `Scale` gives the median well-informed player 60 to 90 points; the checker suggests the round number that gives about 75. With that, typical players land around 50 and guessers around 20, so knowledge shows on the leaderboard without anyone scoring zero all night. As a rule of thumb this comes out at about 1.6 times `Sigma`.
+The simulated room (`src/bayesian_quiz/room.py`) has three kinds of player: well-informed (error about `Sigma`, honest about it), typical (2.5 times further off, somewhat overconfident) and guessing (6 times further off, overconfident). A good `Scale` gives the median well-informed player 60 to 90 points; the checker suggests the round number that gives about 75. With that, typical players land around 50 and guessers around 20, so knowledge shows on the leaderboard without anyone scoring zero all night. As a rule of thumb, on a normal question this comes out at about 1.6 times `Sigma`.
 
 A simulated room gives a first `Scale`. The real test is a real room: if the best players of the night sat well below 60 on a question, its `Sigma` was too small.
 
-Keep the numbers comfortable: the uncertainty input on the phones does not go below 0.1 and results are shown with one decimal. Ask for percent instead of a fraction, milliseconds instead of seconds, so that `Scale` is at least about 1.
+Keep the numbers comfortable: players type them against the clock, and score tables show values above 1 with one decimal. Ask for percent instead of a fraction, milliseconds instead of seconds, so that `Scale` is at least about 1.
 
 ### Good questions
 
@@ -101,17 +103,17 @@ Keep the numbers comfortable: the uncertainty input on the phones does not go be
 - Can be *estimated*, not only recalled: the best ones nobody knows, but a thoughtful person can reason towards them, and the truth is a little surprising. Avoid anything a phone search answers in five seconds.
 - Stand alone: the `Intro` is gone when the timer starts, so the `Question` must not say "that limit" or "this dataset".
 - Are readable in about eight seconds (the checker warns above 220 characters).
-- Fit a normal distribution: plausible guesses within about a factor of three of the truth. If guesses would span orders of magnitude, ask for the exponent ("Answer as a power of ten, 10^x (x can be fractional). What is x?"), a ratio, a share or a per-person figure.
+- Fit their distribution: on a normal question plausible guesses are within about a factor of three of the truth. If they would span orders of magnitude, use `Distribution: lognormal`, or ask for a ratio, a share or a per-person figure.
 - Close the pedant's exits: "how many times as large" (not "times larger"), "one-sided", "first file uploaded in 2022" (not "released in 2022").
 - Come with a factoid that adds something beyond the answer.
 
 ### Notes for the organiser
 
-The app reads the six fields above and ignores any other. The checker understands these extra ones, which are handy to keep next to a question:
+The app reads the fields above and ignores any other. The checker understands these extra ones, which are handy to keep next to a question:
 
 | Field | Description |
 |-------|-------------|
-| `Sigma` | A well-informed player's standard deviation; lets the checker judge `Scale` |
+| `Sigma` | A well-informed player's standard deviation (`lognormal`: factor, greater than 1); lets the checker judge `Scale` |
 | `Source` | Where the answer comes from |
 | `As-Of` | The date the answer was read |
 | `Tolerance` | How far today's value may drift from `Answer` before the checker calls it stale |
@@ -169,8 +171,8 @@ The quizmaster interface is protected by HTTP basic auth (`QUIZMASTER_USER` / `Q
 2. Players scan the QR code, pick a nickname, and wait in the lobby
 3. Quizmaster opens `/control`, selects the quiz, and clicks **Start Quiz**
 4. For each question:
-   - Players have 30 seconds to submit their μ and σ
-   - Quizmaster clicks **Advance** to show the aggregate distribution, reveal the answer, show per-question scores, and then the leaderboard
+   - Players have 30 seconds to submit their answer: two fields read as one phrase ("35 ± 5" or "5000 ×÷ 3"), with narrower / wider buttons and a live curve
+   - Quizmaster clicks **Advance** to show the aggregate distribution, reveal the answer, show per-question scores, and then the leaderboard (skipped after a practice question)
 5. After the last question the final leaderboard is displayed
 
 ## Configuration

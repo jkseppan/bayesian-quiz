@@ -123,8 +123,10 @@ class TestParseQuizFile:
 class TestLoadQuiz:
     def test_load_sample(self):
         qs = load_quiz("sample")
-        assert len(qs) == 4
-        assert qs[0].text == "How many years old is Python today?"
+        assert len(qs) == 5
+        assert qs[0].text.startswith("How tall is the tower of the Helsinki Olympic Stadium")
+        assert [q.practice for q in qs] == [True, False, False, False, False]
+        assert qs[1].text == "How many years old is Python today?"
 
     def test_slug_case_insensitive(self):
         qs_lower = load_quiz("sample")

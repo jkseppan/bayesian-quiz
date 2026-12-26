@@ -1,6 +1,6 @@
 # Bayesian Quiz
 
-A real-time pub quiz app for data scientists where participants estimate answers with uncertainty. Instead of just guessing a number, players provide a probability distribution (mean + standard deviation), and scoring rewards both accuracy and well-calibrated confidence.
+A real-time pub quiz app for data scientists where participants estimate answers with uncertainty. Instead of just guessing a number, players provide a probability distribution (mean + standard deviation, or on a log-normal question a best guess + a "times or divide by" factor), and scoring rewards both accuracy and well-calibrated confidence.
 
 ## Concept
 
@@ -14,7 +14,7 @@ Traditional pub quizzes reward the closest guess. This quiz rewards **calibrated
 
 We use **CRPS (Continuous Ranked Probability Score)** to evaluate probabilistic predictions. Lower CRPS is better (like a loss function), so we invert/transform it to points where higher is better.
 
-For a normal distribution N(μ, σ) and true value y:
+For a predicted distribution and true value y:
 - Being close to y is good
 - Having appropriate σ is good (not too wide, not too narrow)
 - Overconfidence (small σ, wrong μ) is heavily penalized
@@ -23,11 +23,16 @@ Points are normalized per-question since different questions have different unit
 
 The conversion formula is `points = 100 * exp(-CRPS / scale)` where `scale` is a per-question parameter (default 10.0) chosen to match the question's natural units.
 
+Log-normal questions use the exact closed-form log-normal CRPS, computed in the question's own units (not on the logarithm), so `scale` means the same in both modes.
+
 ## Distribution Types
 
-**MVP**: Normal distribution only — participants input μ (estimate) and σ (uncertainty).
+Chosen per question:
 
-**Future**: Log-normal for strictly positive quantities, possibly others. Must remain mobile-friendly — complex distribution inputs would hurt UX.
+- **Normal** (default): participants input μ (estimate) and σ (uncertainty).
+- **Log-normal**, for strictly positive quantities whose plausible guesses span orders of magnitude: participants input a best guess (the median) and a "times or divide by" factor > 1. The 68% range is best guess ÷ factor to best guess × factor. In the code and on the wire the fields are still `mu` and `sigma`.
+
+Any further type must remain mobile-friendly — complex distribution inputs would hurt UX.
 
 ## Three User Types
 
@@ -55,8 +60,8 @@ Players on their phones.
 
 **Interface**: Adaptive light/dark mode (user choice). Mobile-first. Shows:
 - Registration (pick a nickname)
-- Current question with input for μ and σ
-- Visual preview of their distribution
+- Current question with two text fields read as one phrase: "35 ± 5", or "5000 ×÷ 3" on a log-normal question
+- Live preview of their distribution
 - Their results compared to correct answer
 - Their position on leaderboard
 - Winner celebration for top 3
@@ -76,6 +81,8 @@ LOBBY → INTRO → [QUESTION_INTRO →] QUESTION_ACTIVE → SHOW_DISTRIBUTION �
 7. **QUESTION_SCORES**: Show per-question top scorers
 8. **LEADERBOARD**: Show cumulative standings
 9. Repeat from step 3, or if last question → final leaderboard + prize announcement
+
+**Practice questions** (`Practice: yes`) are scored and shown like any other, but never count in the standings, and the leaderboard is skipped after them. They are labelled "Practice"; "Question N" counts only the others.
 
 ## Sample Questions
 
@@ -118,8 +125,11 @@ Questions should have:
 - Clear visual comparison between guess and correct answer
 
 ### UX
-- Slider + numeric input for σ (flexibility for different users)
-- 68% confidence interval displayed ("68% chance between X and Y")
+- Two text fields read as one phrase (best guess ± give or take, or best guess ×÷ factor)
+- Narrower / wider buttons: σ steps along a 1-2-5 ladder, the factor along a similar fixed ladder (1.5, 2, 3, 5, 10, …)
+- Quick chips for the factor (×÷2, ×÷3, ×÷10) on log-normal questions
+- No slider: a fixed range cannot suit answers from fractions to billions (one was built and removed in February 2026)
+- Live curve, and 68% confidence interval displayed ("68% chance between X and Y")
 - Minimal steps to submit — don't make people think during countdown
 - Celebration moments for winners (confetti, animations)
 
@@ -150,7 +160,7 @@ Environment variables:
 - `QUIZMASTER_USER` (default: `quizmaster`) — HTTP basic auth username
 - `JOIN_DOMAIN` (default: `pydata.win`) — domain shown in QR code on projector
 
-Run locally with: `uv run uvicorn bayesian_quiz:app` (see Procfile).
+Run locally with: `uv run bayesian-quiz` (or `just dev`); the Procfile runs `uv run uvicorn bayesian_quiz.app:app`.
 
 #### Production: exe.dev
 The production deploy lives on a single [exe.dev](https://exe.dev) VM (`pydata-win`, fronted by exe.dev's HTTPS proxy at `pydata-win.exe.xyz`, with `pydata.win` aliased to it). The app runs as a `bayesian-quiz` systemd unit on port 8000.
@@ -175,7 +185,8 @@ There is no git-push-to-deploy — code changes ship via `just exe-update`, whic
 ### Mobile Considerations
 - Large touch targets (44px minimum)
 - No hover states relied upon
-- Input modes: `inputmode="decimal"` for number inputs
+- Number inputs are `type="text"` with `inputmode="decimal"`, parsed leniently: decimal comma, spaces, Unicode minus
+- A sign-toggle button on normal questions, because the iPhone decimal keypad has no minus key
 - Viewport-aware layouts
 
 ## File Structure
@@ -189,7 +200,8 @@ src/bayesian_quiz/
 ├── check.py                 # `bayesian-quiz-check` / `just check-quiz`: lint a quiz file
 ├── room.py                  # Simulated room: suggests Scale from a well-informed sigma
 ├── static/
-│   └── dist-chart.js        # SVG Gaussian curve rendering
+│   ├── answer-input.js      # Phone answer screen: parsing, steppers, live preview
+│   └── dist-chart.js        # SVG curves; log axis for log-normal questions
 └── templates/
     ├── base.html            # Jinja2 base (HTMX, Tailwind, fonts)
     ├── index.html           # Quiz slug entry
@@ -210,11 +222,12 @@ quizzes/
 tools/
 ├── bank.py                  # Question-bank pipeline: drafts → blind check → panel → Scale
 ├── prompts/                 # Writer, checker and panelist briefs for subagents
+├── tryit/                   # Try-it-yourself tooling for the answer screen
 └── page/                    # Organiser page: browse, pick, export
 
 bank/                        # Private question bank (git-ignored: it holds answers)
 
-tests/                       # 97+ tests (pytest)
+tests/                       # 700+ tests (pytest)
 simulate_players.py          # Load testing (up to 150 concurrent players)
 ```
 
@@ -237,13 +250,27 @@ Scale: 5.0
 Factoid: Discovered at CERN in 2012.
 ```
 
+Two optional fields change how a question is played:
+
+```
+Practice: yes
+Distribution: lognormal
+Question: How many transistors did the Intel 4004 have?
+Answer: 2300
+Unit: transistors
+Sigma: 3
+Scale: 4000
+```
+
+`Distribution: lognormal` needs a positive `Answer`; the checker's `Sigma` is then the well-informed player's "times or divide by" factor, not a standard deviation. `Practice: yes` marks a warm-up that never counts.
+
 `Scale` controls CRPS normalization — set it so a well-informed player scores 60 to 90 points (`just check-quiz <slug> -v` simulates a room from an optional `Sigma` field).
 Unknown fields are ignored by the app; the checker understands `Sigma`, `Source`, `As-Of`, `Tolerance` and `Fetch` (a script that prints today's answer).
 `Intro` (optional) displays context on the projector before the question timer starts.
 
 ## Future Ideas
 
-- Multiple distribution types (log-normal, beta, etc.)
+- More distribution types (beta, etc.)
 - Team mode
 - Custom question sets / JSON import
 - Historical score tracking

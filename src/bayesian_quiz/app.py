@@ -101,25 +101,25 @@ def _fmt_answer(value: float) -> str:
         return f"{int(value):,}".replace(",", " ")
     if abs(value) >= 1:
         return f"{value:,.2f}".replace(",", " ").rstrip("0").rstrip(".")
-    return f"{float(f'{value:.3g}'):g}"
+    return _fmt_input(float(f"{value:.3g}"))  # never "7.5e-06"
 
 
 templates.env.filters["fmt_answer"] = _fmt_answer
 
 
 def _fmt_compact(value: float) -> str:
-    """Compact numeric formatting for dense score tables (1.07B, 21.9, 0.002)."""
+    """Compact numeric formatting for dense score tables (3T, 1.07B, 21.9, 0.002)."""
     if value == 0:
         return "0.0"
     a = abs(value)
     if a >= 99995:  # rounds to >= 100k at 3 significant digits
         # Round to 3 significant digits BEFORE picking the tier, so 999,999
         # becomes 1M, not 1000k.
-        for divisor, suffix in ((1e9, "B"), (1e6, "M"), (1e3, "k")):
+        for divisor, suffix in ((1e12, "T"), (1e9, "B"), (1e6, "M"), (1e3, "k")):
             rounded = float(f"{value / divisor:.3g}")
             if 1 <= abs(rounded) < 1000:
                 return f"{rounded:g}{suffix}"
-        return f"{float(f'{value / 1e9:.3g}'):g}B"
+        return f"{float(f'{value / 1e12:.3g}'):g}T"  # 1000T and up
     if a >= 1:
         return f"{value:,.1f}".replace(",", " ")
     return f"{float(f'{value:.3g}'):g}"

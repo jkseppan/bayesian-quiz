@@ -219,7 +219,7 @@ class TestApplyUpdates:
 class TestMain:
     def test_sample_quiz_passes(self, capsys):
         assert main(["sample"]) == 0
-        assert "4 question(s), 0 error(s), 0 warning(s)" in capsys.readouterr().out
+        assert "5 question(s), 0 error(s), 0 warning(s)" in capsys.readouterr().out
 
     def test_errors_give_exit_status_1(self, tmp_path, capsys):
         path = tmp_path / "bad.txt"
