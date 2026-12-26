@@ -31,8 +31,8 @@ from fastapi.templating import Jinja2Templates
 
 from .questions import _SAFE_SLUG, list_quizzes
 from .state import (
-    LOGNORMAL,
     GRACE_PERIOD_SECONDS,
+    LOGNORMAL,
     QUESTION_DURATION_SECONDS,
     GameManager,
     GamePhase,
@@ -140,10 +140,11 @@ templates.env.filters["fmt_input"] = _fmt_input
 
 
 def _fmt_estimate(estimate) -> str:
-    """An estimate as text: "35 ± 5" (normal) or "5k ×÷ 3" (lognormal)."""
+    """An estimate as text: "35 ± 5" (normal) or "5k times-or-divide-by 3" (lognormal)."""
     get = estimate.get if isinstance(estimate, dict) else lambda key: getattr(estimate, key)
     if get("dist") == LOGNORMAL:
-        return f"{_fmt_compact(get('mu'))} ×÷ {float(f'{get("sigma"):.3g}'):g}"
+        factor = float(f"{get('sigma'):.3g}")
+        return f"{_fmt_compact(get('mu'))} \u00d7\u00f7 {factor:g}"
     return f"{_fmt_compact(get('mu'))} ± {_fmt_compact(get('sigma'))}"
 
 
