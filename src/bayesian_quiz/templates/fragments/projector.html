@@ -1,3 +1,4 @@
+<div hidden data-screen="{{ game.screen_key }}"></div>
 <div id="phase-meta" hidden data-phase="{{ game.phase.value }}" data-intro-slide="{{ game.intro_slide }}"></div>
 
 {% if game.phase.value == "lobby" %}
@@ -321,9 +322,7 @@
 
     <div class="flex justify-between items-end shrink-0">
         <div id="estimate-count" class="text-[3vmin] text-slate-500"
-             hx-get="/fragments/estimate-count?{{ slug }}" hx-trigger="estimate_submitted from:#sse" hx-swap="innerHTML">
-            <span class="font-mono text-[4vmin] font-bold text-emerald-600">{{ game.get_current_estimates() | length }}</span> / {{ game.participants | length }} answered
-        </div>
+             hx-get="/fragments/estimate-count?{{ slug }}" hx-trigger="estimate_submitted from:#sse" hx-swap="innerHTML">{% include "fragments/estimate_count.html" %}</div>
         <div id="projector-countdown" class="text-[11vmin] font-mono font-bold leading-none text-indigo-600" data-deadline="{{ game.question_deadline or 0 }}" data-server-now="{{ server_now() }}">
         </div>
     </div>
@@ -654,6 +653,9 @@
 <div class="flex-1 flex flex-col items-center justify-center px-[4vmin] py-[3vmin]">
     <h2 class="text-[5.5vmin] font-bold mb-[3.5vmin]">Game Over!</h2>
 
+    {% if game.practice_only %}
+    <p data-testid="practice-only" class="text-[3.6vmin] text-slate-600 text-center mb-[3vmin]">This was practice only: no points counted, so there is no ranking.</p>
+    {% else %}
     {% set medals = {1: "\U0001f947", 2: "\U0001f948", 3: "\U0001f949"} %}
     {% set ranked = game.participants.values() | sort(attribute='total_score', reverse=True) %}
     <div class="w-[72vw] max-w-[1300px] space-y-[1.3vmin] mb-[3vmin]">
@@ -671,6 +673,7 @@
         {% endif %}
         {% endfor %}
     </div>
+    {% endif %}
 
     <p class="text-[3vmin] text-slate-600">Thanks for playing</p>
 </div>

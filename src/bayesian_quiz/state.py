@@ -8,6 +8,7 @@ import time
 import unicodedata
 from dataclasses import dataclass, field
 from enum import StrEnum
+from uuid import uuid4
 
 from bayesian_quiz.scoring import crps_estimate, crps_to_points
 
@@ -118,6 +119,21 @@ class GameState:
     participants: dict[str, Participant] = field(default_factory=dict)
     question_started_at: float | None = None
     question_deadline: float | None = None
+    run_id: str = field(default_factory=lambda: uuid4().hex[:12])  # new after every reset
+
+    @property
+    def screen_key(self) -> str:
+        """Names the screen every client should show now.
+
+        Fragments carry it as data-screen, so that a page whose event stream was cut
+        can tell on reconnecting whether it missed a change.
+        """
+        return f"{self.run_id}-{self.phase}-{self.current_question_index}-{self.intro_slide}"
+
+    @property
+    def practice_only(self) -> bool:
+        """No question counts, so there are no standings and nobody has won."""
+        return bool(self.questions) and all(q.practice for q in self.questions)
 
     @property
     def seconds_remaining(self) -> int | None:

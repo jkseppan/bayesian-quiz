@@ -380,7 +380,11 @@ async def events(request: Request):
             yield "retry: 500\n"
             yield _sse_message(
                 "connected",
-                json.dumps({"phase": game.state.phase.value, "boot": BOOT_ID}),
+                json.dumps({
+                    "phase": game.state.phase.value,
+                    "screen": game.state.screen_key,
+                    "boot": BOOT_ID,
+                }),
             )
 
             while not game._shutting_down:
@@ -493,12 +497,8 @@ async def fragment_projector(request: Request):
 @app.get("/fragments/estimate-count", response_class=HTMLResponse)
 async def fragment_estimate_count(request: Request):
     _slug, game = _get_game(request)
-    s = game.state
-    n = len(s.get_current_estimates())
-    total = len(s.participants)
-    return HTMLResponse(
-        f'<span class="font-mono text-2xl font-bold text-emerald-600">{n}</span>'
-        f" / {total} answered"
+    return templates.TemplateResponse(
+        request, "fragments/estimate_count.html", {"game": game.state}
     )
 
 

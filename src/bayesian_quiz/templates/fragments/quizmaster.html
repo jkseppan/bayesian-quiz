@@ -1,3 +1,4 @@
+<div hidden data-screen="{{ game.screen_key }}"></div>
 <!-- Status bar -->
 <div class="grid grid-cols-3 gap-4 mb-4 shrink-0">
     <div class="bg-slate-800 rounded-xl p-4">
@@ -78,6 +79,10 @@
     </div>
 
     {% elif game.phase.value == "end" %}
+    {% if game.practice_only %}
+    <h2 class="text-lg font-semibold mb-2">Game Over</h2>
+    <p data-testid="practice-only" class="text-slate-300 mb-4">This was practice only: no points counted, so there is no ranking.</p>
+    {% else %}
     <h2 class="text-lg font-semibold mb-2">Game Over &mdash; Final Standings</h2>
     {% set medals = {1: "\U0001f947", 2: "\U0001f948", 3: "\U0001f949"} %}
     <div class="space-y-2 mb-4">
@@ -89,6 +94,7 @@
         </div>
         {% endfor %}
     </div>
+    {% endif %}
     <p class="text-slate-300">Reset to start a new game.</p>
 
     {% endif %}

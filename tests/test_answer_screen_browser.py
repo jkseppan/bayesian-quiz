@@ -17,7 +17,7 @@ import uvicorn
 from playwright.sync_api import sync_playwright
 
 from bayesian_quiz.app import app
-from bayesian_quiz.state import LOGNORMAL, GameManager, Question, games
+from bayesian_quiz.state import LOGNORMAL, Estimate, GameManager, Question, games
 
 SLUG = "answer-live"
 AUTH = "Basic " + base64.b64encode(b"quizmaster:test-password").decode()
@@ -203,14 +203,14 @@ class TestNormalAnswer:
             page.tap('[data-testid="sign-toggle"]')
             assert _snapshot(page)["mu"] == "35,5"
 
-            # A zero is named as an error at once, without blocking typing. While
-            # it may still become 0.5 the message is held back for a moment
-            # (the "soft" class); leaving the field shows it straight away.
+            # A zero is an error, without blocking typing. While it may still
+            # become 0.5 the message is held back for a moment (the "soft"
+            # class); leaving the field shows it straight away.
             page.keyboard.press("Control+A")
             page.keyboard.type("0")
             invalid = _snapshot(page)
             assert invalid["state"] == "invalid"
-            assert invalid["error"] == "Give or take must be above zero"
+            assert invalid["error"] == ""
             assert page.evaluate(SOFT)
             page.keyboard.type(".5")
             assert _snapshot(page)["state"] == "ready"
@@ -416,6 +416,66 @@ class TestTimer:
         finally:
             context.close()
 
+    @pytest.mark.parametrize(
+        ("question", "saved", "typed"),
+        [
+            (0, (100, 10), "0"),
+            (0, (100, 10), "1.0.0"),
+            (0, (100, 10), ""),
+            (1, (5000, 10), "1"),
+        ],
+        ids=["zero", "garbage", "emptied", "factor-one"],
+    )
+    def test_unfinished_edit_at_expiry_keeps_the_saved_answer(
+        self, server, phone_browser, question, saved, typed
+    ):
+        def answered(gm: GameManager) -> None:
+            self._two_seconds_left(gm)
+            (player,) = gm.state.participants.values()
+            player.estimates[question] = Estimate(*saved, gm.state.current_question.distribution)
+
+        context, page = _open(
+            phone_browser, server, PHONE, question=question, before_join=answered)
+        posts = []
+        page.on("request", lambda r: posts.append(r.url) if r.method == "POST" else None)
+        try:
+            page.fill("#estimate-sigma", typed)
+            assert page.text_content("#answer-range").endswith("or your saved answer stays")
+            page.wait_for_function(
+                "document.getElementById('participant-countdown').textContent === '0:00'")
+            page.wait_for_timeout(400)
+            assert posts == []
+            assert (_estimate().mu, _estimate().sigma) == saved
+            # The screen shows what is stored, as a reload does.
+            shown = _snapshot(page)
+            assert (shown["mu"], shown["sigma"]) == tuple(str(v) for v in saved)
+            assert shown["button"].endswith("Saved")
+            assert shown["error"] == ""
+            page.reload()
+            page.wait_for_selector("#estimate-form")
+            assert _snapshot(page) == shown
+        finally:
+            context.close()
+
+    @pytest.mark.parametrize(
+        ("question", "typed", "default"), [(0, "0", 1.0), (0, "1.0.0", 1.0), (1, "1", 2.0)])
+    def test_unusable_uncertainty_with_nothing_saved_gets_the_default(
+        self, server, phone_browser, question, typed, default
+    ):
+        context, page = _open(
+            phone_browser, server, PHONE, question=question, before_join=self._two_seconds_left)
+        try:
+            page.fill("#estimate-mu", "5000")
+            page.fill("#estimate-sigma", typed)
+            hint = page.text_content("#answer-range")
+            assert "or it is saved as" in hint
+            assert hint.endswith(f"{default:g}")
+            _saved(page)
+            assert (_estimate().mu, _estimate().sigma) == (5000, default)
+            assert _snapshot(page)["sigma"] == f"{default:g}"
+        finally:
+            context.close()
+
     def test_a_rejected_submit_is_shown_not_lost(self, server, phone_browser):
         def started_long_ago(gm: GameManager) -> None:
             gm.state.question_started_at = time.monotonic() - 3600
@@ -466,3 +526,311 @@ class TestTimer:
             page.wait_for_function("window.__timers.size === 0")
         finally:
             context.close()
+
+
+class TestAnnouncements:
+    def test_an_error_is_not_announced_while_the_value_may_still_grow(self, server, phone_browser):
+        context, page = _open(phone_browser, server, PHONE, question=1)
+        try:
+            page.fill("#estimate-mu", "5000")
+            page.evaluate("""() => {
+                window.__said = [];
+                const error = document.getElementById('estimate-error');
+                new MutationObserver(() => window.__said.push(error.textContent))
+                    .observe(error, {childList: true, characterData: true, subtree: true});
+            }""")
+            page.tap("#estimate-sigma")
+            page.keyboard.type("15", delay=60)
+            page.wait_for_timeout(900)
+            assert page.evaluate("window.__said") == []
+
+            # Stopping at 1 does get the message, focus and all.
+            page.keyboard.press("Backspace")
+            assert _snapshot(page)["error"] == ""
+            page.wait_for_function("document.getElementById('estimate-error').textContent !== ''")
+            assert _snapshot(page)["error"] == "Factor must be more than 1"
+            assert page.get_attribute("#estimate-sigma", "aria-invalid") == "true"
+            assert page.evaluate("document.activeElement.id") == "estimate-sigma"
+        finally:
+            context.close()
+
+    def test_an_unchanged_68_line_is_left_alone(self, server, phone_browser):
+        context, page = _open(phone_browser, server, PHONE)
+        try:
+            page.fill("#estimate-mu", "35")
+            page.fill("#estimate-sigma", "5")
+            page.evaluate("""() => {
+                window.__changes = 0;
+                new MutationObserver(list => { window.__changes += list.length; }).observe(
+                    document.getElementById('answer-range'),
+                    {childList: true, characterData: true, subtree: true});
+            }""")
+            page.tap("#estimate-mu")
+            page.tap("#estimate-sigma")
+            page.fill("#estimate-sigma", "5.0")
+            assert page.evaluate("window.__changes") == 0
+            page.fill("#estimate-sigma", "6")
+            assert page.evaluate("window.__changes") > 0
+            assert _snapshot(page)["range"] == "68% chance between 29 and 41 years"
+        finally:
+            context.close()
+
+
+@pytest.mark.parametrize(
+    ("question", "mu", "sigma", "ends", "labels"),
+    [
+        (1, "9.1e-31", "2", ("4.55\u00d710\u207b\u00b3\u00b9", "1.82\u00d710\u207b\u00b3\u2070"),
+         ["4.55\u00d710\u207b\u00b3\u00b9", "9.1\u00d710\u207b\u00b3\u00b9",
+          "1.82\u00d710\u207b\u00b3\u2070"]),
+        (0, "0", "1e-25", ("\u221210\u207b\u00b2\u2075", "10\u207b\u00b2\u2075"),
+         ["\u221210\u207b\u00b2\u2075", "0", "10\u207b\u00b2\u2075"]),
+    ],
+    ids=["lognormal", "normal"],
+)
+def test_tiny_numbers_are_never_shown_as_zero(
+    server, phone_browser, question, mu, sigma, ends, labels
+):
+    context, page = _open(phone_browser, server, SMALL_PHONE, question=question)
+    try:
+        page.fill("#estimate-mu", mu)
+        page.fill("#estimate-sigma", sigma)
+        assert _snapshot(page)["range"].startswith(f"68% chance between {ends[0]} and {ends[1]} ")
+        assert page.locator("#answer-preview text").all_text_contents() == labels
+    finally:
+        context.close()
+
+
+class TestReconnect:
+    """The event stream drops, the quiz moves on, the stream comes back."""
+
+    @staticmethod
+    def _drop(context) -> None:
+        context.set_offline(True)
+        gm = games[SLUG]
+        for queue in list(gm._subscribers):   # an open stream can outlive "offline"
+            queue._loop.call_soon_threadsafe(queue.put_nowait, None)
+        deadline = time.time() + 10
+        while gm._subscribers and time.time() < deadline:
+            time.sleep(0.02)
+        assert not gm._subscribers
+
+    @staticmethod
+    def _restore(context) -> None:
+        context.set_offline(False)
+        deadline = time.time() + 10
+        while not games[SLUG]._subscribers and time.time() < deadline:
+            time.sleep(0.02)
+        assert games[SLUG]._subscribers
+
+    @pytest.mark.parametrize(
+        ("path", "lobby", "question"),
+        [
+            ("play", "text=Waiting for the quiz to start", "#estimate-form"),
+            ("projector", "#lobby-header", "#projector-countdown"),
+            ("control", "text=Waiting for players", "text=End Submissions"),
+        ],
+    )
+    def test_a_missed_phase_change_is_caught_up(
+        self, server, phone_browser, path, lobby, question
+    ):
+        context = phone_browser.new_context(
+            http_credentials={"username": "quizmaster", "password": "test-password"})
+        page = context.new_page()
+        try:
+            page.goto(f"{server}/{path}?{SLUG}")
+            if path == "play":
+                page.fill('input[name="nickname"]', "Ada")
+                page.click('button[type="submit"]')
+            page.wait_for_selector(lobby)
+            page.wait_for_function("window._quizSSE.readyState === 1")
+            self._drop(context)
+            _host(server, "/api/start-quiz")
+            page.wait_for_timeout(300)
+            assert page.locator(question).count() == 0
+            self._restore(context)
+            page.wait_for_selector(question, timeout=5000)
+        finally:
+            context.close()
+
+    def test_a_blip_within_a_question_leaves_the_typing_alone(self, server, phone_browser):
+        context, page = _open(phone_browser, server, PHONE)
+        try:
+            fetched = []
+            page.on("request", lambda r: fetched.append(r.url) if "/fragments/" in r.url else None)
+            page.reload()   # neither does the first connect after a load fetch anything
+            page.wait_for_function("window._quizSSE.readyState === 1")
+            page.wait_for_timeout(300)
+            page.tap("#estimate-mu")
+            page.keyboard.type("35")
+            self._drop(context)
+            self._restore(context)
+            page.wait_for_timeout(500)
+            page.keyboard.type("5")
+            assert _snapshot(page)["mu"] == "355"
+            assert fetched == []
+        finally:
+            context.close()
+
+    def test_a_second_fetch_of_the_shown_question_does_not_wipe_it(self, server, phone_browser):
+        context, page = _open(phone_browser, server, PHONE)
+        try:
+            page.fill("#estimate-mu", "35")
+            with page.expect_response("**/fragments/participant?*"):
+                page.evaluate("document.getElementById('sse').dispatchEvent(new CustomEvent("
+                              "'phase_changed', {bubbles: true}))")
+            page.wait_for_timeout(200)
+            assert _snapshot(page)["mu"] == "35"
+        finally:
+            context.close()
+
+
+class TestSlowLink:
+    """A submit whose response is held back while the player, or the quiz, goes on."""
+
+    @staticmethod
+    def _hold_posts(page) -> tuple[list, list]:
+        """Hold every submit's response (the server has handled it). Returns (held, bodies)."""
+        held, bodies = [], []
+
+        def handle(route):
+            bodies.append(route.request.post_data)
+            held.append((route, route.fetch()))
+
+        page.route("**/api/estimate?*", handle)
+        return held, bodies
+
+    @staticmethod
+    def _wait_for(page, condition) -> None:
+        deadline = time.time() + 8
+        while not condition() and time.time() < deadline:
+            page.wait_for_timeout(20)
+        assert condition()
+
+    @staticmethod
+    def _release(held: list) -> None:
+        route, response = held.pop(0)
+        route.fulfill(response=response)
+
+    def _submit(self, page, held, mu: str, sigma: str) -> None:
+        page.fill("#estimate-mu", mu)
+        page.fill("#estimate-sigma", sigma)
+        page.tap("#submit-btn")
+        self._wait_for(page, lambda: len(held) == 1)
+
+    def test_a_second_submit_during_the_first_is_sent(self, server, phone_browser):
+        context, page = _open(phone_browser, server, PHONE)
+        held, bodies = self._hold_posts(page)
+        try:
+            self._submit(page, held, "100", "10")
+            page.fill("#estimate-sigma", "40")
+            page.tap("#submit-btn")
+            page.wait_for_timeout(200)
+            assert len(bodies) == 1
+            self._release(held)
+            self._wait_for(page, lambda: len(held) == 1)
+            self._release(held)
+            _saved(page)
+            assert (_estimate().mu, _estimate().sigma) == (100, 40)
+            assert _snapshot(page)["sigma"] == "40"
+            assert bodies == ["mu=100&sigma=10", "mu=100&sigma=40"]
+        finally:
+            context.close()
+
+    def test_typing_during_a_submit_survives_its_response(self, server, phone_browser):
+        context, page = _open(phone_browser, server, PHONE)
+        held, bodies = self._hold_posts(page)
+        try:
+            self._submit(page, held, "100", "10")
+            page.tap("#estimate-sigma")
+            page.keyboard.press("Control+A")
+            page.keyboard.type("4")
+            self._release(held)
+            page.wait_for_function(
+                "document.getElementById('estimate-form').dataset.answered === 'true'")
+            page.keyboard.type("0")
+            shown = _snapshot(page)
+            assert (shown["mu"], shown["sigma"]) == ("100", "40")
+            assert (shown["button"], shown["disabled"]) == ("Update Estimate", False)
+            assert _estimate().sigma == 10
+            assert len(bodies) == 1
+            page.tap("#submit-btn")
+            self._wait_for(page, lambda: len(held) == 1)
+            self._release(held)
+            _saved(page)
+            assert _estimate().sigma == 40
+        finally:
+            context.close()
+
+    @pytest.mark.parametrize(
+        ("typed", "stored"), [("40", 40), ("0", 10)], ids=["complete", "unfinished"])
+    def test_expiry_during_a_submit(self, server, phone_browser, typed, stored):
+        """The newest complete answer goes out at once; an unfinished one changes nothing."""
+        context, page = _open(phone_browser, server, PHONE,
+                              before_join=TestTimer._two_seconds_left)
+        held, bodies = self._hold_posts(page)
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        try:
+            self._submit(page, held, "100", "10")
+            page.fill("#estimate-sigma", typed)
+            page.wait_for_function(
+                "document.getElementById('participant-countdown').textContent === '0:00'")
+            if typed == "40":
+                self._wait_for(page, lambda: len(bodies) == 2 and len(held) == 2)
+                held.pop(0)   # the page gave up on the first one
+            page.wait_for_timeout(200)
+            self._release(held)
+            _saved(page)
+            assert _estimate().sigma == stored
+            assert _snapshot(page)["sigma"] == str(stored)
+            assert len(bodies) == (2 if typed == "40" else 1)
+            assert errors == []
+        finally:
+            context.close()
+
+    @pytest.mark.parametrize("next_question", [False, True], ids=["chart", "next-question"])
+    def test_a_late_response_does_not_bring_the_question_back(
+        self, server, phone_browser, next_question
+    ):
+        context, page = _open(phone_browser, server, PHONE)
+        held, _ = self._hold_posts(page)
+        try:
+            self._submit(page, held, "100", "10")
+            _host(server, "/api/advance")
+            page.wait_for_selector("#participant-dist-chart")
+            if next_question:
+                while games[SLUG].state.current_question_index == 0:
+                    _host(server, "/api/advance")
+                page.wait_for_selector('#estimate-form[data-dist="lognormal"]')
+                page.fill("#estimate-mu", "7")
+            with page.expect_response("**/api/estimate?*"):
+                self._release(held)
+            page.wait_for_timeout(300)
+            if next_question:
+                assert page.get_attribute("#estimate-form", "data-dist") == "lognormal"
+                assert _snapshot(page)["mu"] == "7"
+            else:
+                assert page.locator("#estimate-form").count() == 0
+                assert page.locator("#participant-dist-chart").count() == 1
+        finally:
+            context.close()
+
+
+def test_the_projector_count_looks_the_same_live_and_reloaded(server, phone_browser):
+    context, phone = _open(phone_browser, server, PHONE)
+    projector = context.new_page()
+    try:
+        projector.goto(f"{server}/projector?{SLUG}")
+        projector.wait_for_function("window._quizSSE.readyState === 1")
+        phone.fill("#estimate-mu", "35")
+        phone.fill("#estimate-sigma", "5")
+        phone.tap("#submit-btn")
+        _saved(phone)
+        projector.wait_for_function(
+            "document.getElementById('estimate-count').textContent.trim().startsWith('1')")
+        projector.wait_for_timeout(100)
+        live = projector.inner_html("#estimate-count")
+        projector.reload()
+        assert projector.inner_html("#estimate-count") == live
+    finally:
+        context.close()

@@ -23,6 +23,7 @@
     var SIGMA_MAX = 1e15;
     var DEFAULT_SIGMA = 1;   // submitted at expiry when the uncertainty is missing
     var DEFAULT_FACTOR = 2;
+    var HOLD_MS = 700;       // how long an error waits while its value may still be growing
     var SVG_NS = 'http://www.w3.org/2000/svg';
     var NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
     var PARTIAL = /^[+-]?\.?$|^[+-]?(\d+\.?\d*|\.\d+)e[+-]?$/i;
@@ -141,20 +142,33 @@
         return {int: parts[0], frac: (parts[1] || '').replace(/0+$/, '')};
     }
 
+    var SUPERSCRIPTS = '\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079';
+
+    // A positive number as a power of ten, with `digits` decimals at most:
+    // "4.55\u00d710\u207b\u00b3\u00b9", or plain "10\u207b\u00b3\u00b9" when the leading factor is 1.
+    function powerText(a, digits) {
+        var m = a.toExponential(Math.min(Math.max(digits, 2), 15)).split('e');
+        var power = '10' + String(parseInt(m[1], 10)).replace(/./g, function (c) {
+            return c === '-' ? '\u207b' : SUPERSCRIPTS.charAt(Number(c));
+        });
+        return parseFloat(m[0]) === 1 ? power : parseFloat(m[0]) + '\u00d7' + power;
+    }
+
     var WORDS = [[1e12, ' trillion', 'T'], [1e9, ' billion', 'B'], [1e6, ' million', 'M']];
 
     // A number for people. `e` is the power of ten of the last digit worth
     // showing. From a million up the number is given in words ("2.67 billion";
-    // compact: "2.67B"); below that as digits with thin-space thousands.
+    // compact: "2.67B"); below that as digits with thin-space thousands. The very
+    // large and the very small are powers of ten, as on the charts' axes.
     function humanAt(x, e, compact) {
         if (!isFinite(x)) return '';
         var a = Math.abs(x);
+        if (a > 0 && a < 1e-4) {
+            return (x < 0 ? MINUS : '') + powerText(a, Math.floor(Math.log10(a)) - e);
+        }
         if (e >= 0) a = Math.round(a / pow10(e)) * pow10(e);
         var sign = x < 0 && a >= pow10(e) / 2 ? MINUS : '';
-        if (a >= 1e15) {
-            var m = a.toExponential(2).split('e');
-            return sign + parseFloat(m[0]) + '\u00d710^' + parseInt(m[1], 10);
-        }
+        if (a >= 1e15) return sign + powerText(a, 2);
         if (a >= 999999.5) {
             for (var i = 0; i < WORDS.length; i++) {
                 var div = WORDS[i][0];
@@ -262,7 +276,10 @@
         if (!out.error && muOk && sigmaOk) {
             out.lo = log ? out.mu / out.sigma : out.mu - out.sigma;
             out.hi = log ? out.mu * out.sigma : out.mu + out.sigma;
-            if (isFinite(out.lo) && isFinite(out.hi)) {
+            if (log && out.lo === 0) {   // too small to halve: the server refuses it too
+                out.error = 'That number is too small';
+                out.field = 'mu';
+            } else if (isFinite(out.lo) && isFinite(out.hi)) {
                 out.state = 'ready';
             } else {
                 out.error = 'That number is too big';
@@ -379,6 +396,7 @@
     // ------------------------------------------------------------ one screen
 
     var current = null;   // the live instance; replaced on every init()
+    var senders = new WeakMap();   // xhr -> the form that sent it
 
     function init() {
         if (current) current.destroy();
@@ -400,8 +418,14 @@
         var unit = form.getAttribute('data-unit') || '';
         var answered = form.getAttribute('data-answered') === 'true';
         var serverError = '';     // a 4xx message from the server, shown until the next edit
-        var forcing = false;      // true while the expiry auto-submit is being sent
+        var outgoing = null;      // the job a request is being built for right now
+        var pending = null;       // {xhr, job}: the submit on its way to the server
+        var queued = null;        // the job of a tap on Submit while another is pending
         var expired = false;
+        var autoSent = false;     // the expiry auto-submit goes out once
+        var destroyed = false;
+        var holdTimer = null;     // an error held back while the player may still be typing
+        var holdOver = false;     // ... long enough: show it
         var urgent = false;       // the last ten seconds
         var timer = null;
         var lastBlur = {el: null, at: 0};
@@ -419,6 +443,69 @@
             return active === mu ? 'mu' : active === sigma ? 'sigma' : null;
         }
 
+        // One submit. The texts tell later whether the player has typed on since;
+        // mu and sigma are what goes to the server.
+        function makeJob(muValue, sigmaValue) {
+            return {
+                muText: mu.value, sigmaText: sigma.value,
+                mu: String(muValue), sigma: String(sigmaValue)
+            };
+        }
+
+        function changedSince(job) {
+            return mu.value !== job.muText || sigma.value !== job.sigmaText;
+        }
+
+        function clearHold() {
+            if (holdTimer !== null) { clearTimeout(holdTimer); holdTimer = null; }
+            holdOver = false;
+        }
+
+        // True while a `soft` error should stay unsaid: until the player has
+        // stopped typing for a moment.
+        function holdBack(soft) {
+            if (!soft) { clearHold(); return false; }
+            if (!holdOver && holdTimer === null) {
+                holdTimer = setTimeout(function () {
+                    holdTimer = null;
+                    holdOver = true;
+                    render();
+                }, HOLD_MS);
+            }
+            return !holdOver;
+        }
+
+        // In the last ten seconds, with fields that are not a complete answer:
+        // what will happen to them when the time is up. See onExpire().
+        function lastCall(view) {
+            if (!urgent || view.state === 'ready') return '';
+            var add = view.state === 'empty' && !isNaN(view.mu);
+            if (answered || pending) {
+                return (add ? 'Add how sure you are' : 'Finish your change') + ', or your saved answer stays';
+            }
+            if (isNaN(view.mu)) return '';
+            return (add ? 'Add' : 'Correct') + ' how sure you are, or it is saved as '
+                + (log ? '\u00d7\u00f7' + THIN + DEFAULT_FACTOR : '\u00b1' + THIN + DEFAULT_SIGMA);
+        }
+
+        function rangeLine(view) {
+            var text = humanRange(view.lo, view.mu, view.hi, false);
+            var line = document.createElement('span');
+            line.appendChild(document.createTextNode('68% chance between '));
+            line.appendChild(numberNode(text.lo));
+            line.appendChild(document.createTextNode(' and '));
+            line.appendChild(numberNode(text.hi));
+            if (unit) {
+                // The unit stays in one piece: it moves to the next line whole.
+                var unitEl = document.createElement('span');
+                unitEl.className = 'aq-range-unit';
+                unitEl.textContent = unit;
+                line.appendChild(document.createTextNode(' '));
+                line.appendChild(unitEl);
+            }
+            return line;
+        }
+
         function fitFont(input) {
             // Long numbers drop from 18 to 16 px so ten digits fit a 320 px phone.
             input.classList.remove('aq-long');
@@ -431,56 +518,34 @@
             fitFont(sigma);
             if (svg) drawPreview(svg, dist, view);
             if (range) {
-                while (range.firstChild) range.removeChild(range.firstChild);
-                range.classList.toggle('aq-hint', view.state === 'empty');
-                range.classList.remove('aq-warn');
+                var warning = lastCall(view);
+                var content = document.createElement('p');
                 if (view.state === 'ready') {
-                    var text = humanRange(view.lo, view.mu, view.hi, false);
-                    var line = document.createElement('span');
-                    line.appendChild(document.createTextNode('68% chance between '));
-                    line.appendChild(numberNode(text.lo));
-                    line.appendChild(document.createTextNode(' and '));
-                    line.appendChild(numberNode(text.hi));
-                    if (unit) {
-                        // The unit stays in one piece: it moves to the next line whole.
-                        var unitEl = document.createElement('span');
-                        unitEl.className = 'aq-range-unit';
-                        unitEl.textContent = unit;
-                        line.appendChild(document.createTextNode(' '));
-                        line.appendChild(unitEl);
-                    }
-                    range.appendChild(line);
+                    content.appendChild(rangeLine(view));
                     range.setAttribute('data-lo', String(view.lo));
                     range.setAttribute('data-hi', String(view.hi));
                 } else {
                     range.removeAttribute('data-lo');
                     range.removeAttribute('data-hi');
-                    if (view.state === 'empty') {
-                        var hint = document.createElement('span');
-                        hint.textContent = view.hint;
-                        // Running out of time with a guess and no uncertainty:
-                        // say what will be saved for it.
-                        var warn = urgent && !isNaN(view.mu);
-                        if (warn) {
-                            hint.textContent = 'Add how sure you are, or it is saved as '
-                                + (log ? '\u00d7\u00f7' + THIN + DEFAULT_FACTOR : '\u00b1' + THIN + DEFAULT_SIGMA);
-                        }
-                        range.classList.toggle('aq-warn', warn);
-                        range.appendChild(hint);
+                    if (warning || view.hint) {
+                        content.appendChild(document.createElement('span')).textContent = warning || view.hint;
                     }
                 }
+                range.classList.toggle('aq-hint', view.state === 'empty');
+                range.classList.toggle('aq-warn', !!warning);
+                // A live region: touching it makes a screen reader say it again.
+                if (range.innerHTML !== content.innerHTML) range.replaceChildren.apply(range, content.childNodes);
             }
-            var message = view.error || serverError;
+            // A value that may still be on its way ("1" before "1.5") is not an
+            // error yet: nothing is shown or announced until the player stops there.
+            var held = holdBack(view.soft && !serverError);
+            var message = held ? '' : view.error || serverError;
             if (errorEl) {
                 if (errorEl.textContent !== message) errorEl.textContent = message;
-                // A value that may still be on its way ("1" before "1.5") is
-                // marked at once but shown only if the player stops there.
-                errorEl.classList.toggle('aq-soft', view.soft);
+                errorEl.classList.toggle('aq-soft', held);
             }
-            mu.classList.toggle('aq-soft', view.soft && view.field === 'mu');
-            sigma.classList.toggle('aq-soft', view.soft && view.field === 'sigma');
-            mu.setAttribute('aria-invalid', view.field === 'mu' ? 'true' : 'false');
-            sigma.setAttribute('aria-invalid', view.field === 'sigma' ? 'true' : 'false');
+            mu.setAttribute('aria-invalid', view.field === 'mu' && !held ? 'true' : 'false');
+            sigma.setAttribute('aria-invalid', view.field === 'sigma' && !held ? 'true' : 'false');
             // The guess is in and the uncertainty is still missing: point at it.
             sigma.classList.toggle('aq-next', view.state === 'empty' && !isNaN(view.mu));
             var chips = form.querySelectorAll('[data-testid="factor-chip"]');
@@ -565,6 +630,7 @@
 
         on(form, 'input', function () {
             serverError = '';
+            clearHold();
             setButton('idle', btn.getAttribute('data-label'));
             render();
         });
@@ -578,53 +644,96 @@
             }
         });
 
+        // A tap on Submit while an earlier submit is still on its way: remember
+        // what the fields say now and send it when that one is through.
+        on(form, 'htmx:confirm', function (evt) {
+            if (evt.target !== form || !pending) return;
+            evt.preventDefault();
+            var view = assess(dist, mu.value, sigma.value, null);
+            if (view.state !== 'ready') { explain(view); return; }
+            queued = makeJob(view.mu, view.sigma);
+            showSaving();
+        });
+
         // Check before anything is sent, and send the numbers as the page reads
         // them, so what the 68% line shows is exactly what is saved.
         on(form, 'htmx:configRequest', function (evt) {
             if (evt.target !== form) return;
-            var view = assess(dist, mu.value, sigma.value, null);
-            var params = evt.detail.parameters;
-            function put(name, value) {
-                if (evt.detail.formData && evt.detail.formData.set) evt.detail.formData.set(name, value);
-                else params[name] = value;
-            }
-            if (forcing) {
-                // Time is up: send the guess with a default uncertainty rather
-                // than lose it. A guess the page cannot read goes as typed, for
-                // the server to judge.
-                var pm = parseNumber(mu.value);
-                var guessOk = pm.kind === 'ok' && !(log && pm.value <= 0);
-                if (guessOk) put('mu', String(pm.value));
-                if (view.state === 'ready') put('sigma', String(view.sigma));
-                else if (guessOk || parseNumber(sigma.value).kind === 'empty') {
-                    put('sigma', String(log ? DEFAULT_FACTOR : DEFAULT_SIGMA));
+            if (!outgoing) {
+                var view = assess(dist, mu.value, sigma.value, null);
+                if (view.state !== 'ready') {
+                    evt.preventDefault();
+                    explain(view);
+                    return;
                 }
-                return;
+                outgoing = makeJob(view.mu, view.sigma);
             }
-            if (view.state !== 'ready') {
-                evt.preventDefault();
-                serverError = view.error || (parseNumber(mu.value).kind === 'ok'
-                    ? 'Add how sure you are first' : 'Type your best guess first');
-                render();
-                (view.field === 'sigma' || (!view.field && parseNumber(mu.value).kind === 'ok') ? sigma : mu).focus();
-                return;
-            }
-            put('mu', String(view.mu));
-            put('sigma', String(view.sigma));
+            var params = evt.detail.parameters;
+            ['mu', 'sigma'].forEach(function (name) {
+                if (evt.detail.formData && evt.detail.formData.set) evt.detail.formData.set(name, outgoing[name]);
+                else params[name] = outgoing[name];
+            });
         });
         on(form, 'htmx:beforeRequest', function (evt) {
             if (evt.target !== form) return;
-            btn.textContent = 'Saving\u2026';
+            pending = {xhr: evt.detail.xhr, job: outgoing};
+            outgoing = null;
+            queued = null;
+            senders.set(evt.detail.xhr, {form: form, beforeSwap: beforeSwap});
+            showSaving();
+            render();
         });
-        // If the server rejects the submit (e.g. "Time expired" after clock
-        // skew), htmx won't swap the 4xx body in: surface it so the answer
-        // isn't silently lost.
+
+        // The answer is stored, but the player has typed on meanwhile: leave the
+        // fields (and the keyboard) alone and take over only what changed around
+        // them. The button stays on "Update Estimate" until the rest is sent.
+        function beforeSwap(detail) {
+            if (!detail.shouldSwap || !pending || !changedSince(pending.job)) return;
+            if (expired && assess(dist, mu.value, sigma.value, null).state !== 'ready') return;
+            var page = new DOMParser().parseFromString(detail.xhr.responseText, 'text/html');
+            var stored = page.getElementById('estimate-form');
+            if (!stored) return;
+            detail.shouldSwap = false;
+            [mu, sigma].forEach(function (input) {
+                var typed = input.value;
+                input.defaultValue = page.getElementById(input.id).defaultValue;
+                input.value = typed;
+            });
+            answered = true;
+            form.setAttribute('data-answered', 'true');
+            btn.setAttribute('data-label', page.getElementById('submit-btn').getAttribute('data-label'));
+            var foot = form.parentNode.querySelector('.aq-foot');
+            var newFoot = page.querySelector('.aq-foot');
+            if (foot && newFoot) foot.textContent = newFoot.textContent;
+        }
+
+        // After a request, unless its response has replaced this form.
         on(form, 'htmx:afterRequest', function (evt) {
-            if (evt.target !== form) return;
             var xhr = evt.detail && evt.detail.xhr;
-            if (!xhr || (xhr.status >= 200 && xhr.status < 400)) return;
+            if (evt.target !== form || !pending || xhr !== pending.xhr) return;
+            pending = null;
+            if (!document.body.contains(form)) return;
+            var ok = xhr.status >= 200 && xhr.status < 400;
+            var refused = xhr.status >= 400 && xhr.status < 500;
+            if (queued) {
+                // htmx still holds its lock on the form here, so step out first.
+                setTimeout(function () { if (queued && !pending) send(queued); }, 0);
+                return;
+            }
+            if (ok) {
+                setButton('idle', btn.getAttribute('data-label'));
+                render();
+                return;
+            }
+            if (expired && !autoSent && !refused) {
+                setTimeout(onExpire, 0);   // it was on its way when the time ran out
+                return;
+            }
+            // If the server rejects the submit (e.g. "Time expired" after clock
+            // skew), htmx won't swap the 4xx body in: surface it so the answer
+            // isn't silently lost.
             var msg = '';
-            if (xhr.status >= 400 && xhr.status < 500) {
+            if (refused) {
                 try {
                     var tmp = document.createElement('div');
                     tmp.innerHTML = xhr.responseText || '';
@@ -633,11 +742,49 @@
                 // A validation error list from the framework is not for players.
                 if (msg.charAt(0) === '{' || msg.length > 120) msg = '';
             }
-            serverError = msg || 'Couldn\u2019t save your answer. Try again.';
-            if (expired) setButton('off', 'Time\u2019s up');
-            else setButton('idle', btn.getAttribute('data-label'));
+            if (expired && refused && answered) {
+                showSaved();
+                serverError = 'Your last change was not saved' + (msg ? ': ' + msg : '');
+            } else {
+                serverError = msg || 'Couldn\u2019t save your answer.' + (expired ? '' : ' Try again.');
+                if (expired) setButton('off', 'Time\u2019s up');
+                else setButton('idle', btn.getAttribute('data-label'));
+            }
             render();
         });
+
+        // Say what is missing or wrong, and go to that field.
+        function explain(view) {
+            var hasGuess = parseNumber(mu.value).kind === 'ok';
+            serverError = view.error || (hasGuess ? 'Add how sure you are first' : 'Type your best guess first');
+            render();
+            (view.field === 'sigma' || (!view.field && hasGuess) ? sigma : mu).focus();
+        }
+
+        function showSaving() {
+            btn.textContent = 'Saving\u2026';
+            btn.disabled = true;
+        }
+
+        // Back to the answer the server holds, as a reload would show it.
+        function showSaved() {
+            if (focusedField()) document.activeElement.blur();   // or the next key lands in it
+            mu.value = mu.defaultValue;
+            sigma.value = sigma.defaultValue;
+            setButton('saved', '\u2713 Saved');
+            render();
+        }
+
+        function send(job) {
+            if (destroyed || !global.htmx || !document.body.contains(form)) return;
+            outgoing = job;
+            try {
+                var done = global.htmx.ajax('POST', form.getAttribute('hx-post'), {source: form, target: '#main-content', swap: 'innerHTML'});
+                if (done && done.catch) done.catch(function () { /* afterRequest has dealt with it */ });
+            } finally {
+                outgoing = null;
+            }
+        }
 
         // ------------------------------------------------------ the countdown
         // Correct for client clock skew: measure the remaining time against the
@@ -646,19 +793,36 @@
         var serverNow = countdown ? parseFloat(countdown.getAttribute('data-server-now')) : 0;
         var endLocal = Date.now() + (deadline - serverNow) * 1000;
 
+        // Time is up. A complete answer in the fields is sent if it is not what is
+        // saved already. Anything else must not replace a saved answer. Only when
+        // there is none does a readable guess go out with a default uncertainty: a
+        // made-up width beats no answer.
         function onExpire() {
-            var dirty = mu.value !== mu.defaultValue || sigma.value !== sigma.defaultValue;
-            var hasGuess = parseNumber(mu.value).kind !== 'empty' && parseNumber(mu.value).kind !== 'partial';
-            if (hasGuess && (dirty || !answered) && global.htmx) {
-                forcing = true;
-                try {
-                    global.htmx.ajax('POST', form.getAttribute('hx-post'), {source: form, target: '#main-content', swap: 'innerHTML'});
-                } finally {
-                    forcing = false;
-                }
-            } else if (!answered || dirty) {
+            if (destroyed || !document.body.contains(form)) return;
+            var view = assess(dist, mu.value, sigma.value, null);
+            var job = view.state === 'ready' ? makeJob(view.mu, view.sigma) : queued;
+            queued = null;
+            if (pending) {
+                if (!job || (job.mu === pending.job.mu && job.sigma === pending.job.sigma)) return;
+                // Newer than what is on its way, and the server closes in seconds:
+                // do not wait for the older one's response.
+                var older = pending.xhr;
+                pending = null;
+                older.abort();
+            } else if (job) {
+                var dirty = mu.value !== mu.defaultValue || sigma.value !== sigma.defaultValue;
+                if (answered && !dirty) return;
+            } else if (answered) {
+                showSaved();
+                return;
+            } else if (!isNaN(view.mu)) {
+                job = makeJob(view.mu, log ? DEFAULT_FACTOR : DEFAULT_SIGMA);
+            } else {
                 setButton('off', 'Time\u2019s up');
+                return;
             }
+            autoSent = true;
+            send(job);
         }
 
         function tick() {
@@ -693,7 +857,9 @@
             render: render,
             tick: tick,
             destroy: function () {
+                destroyed = true;
                 stop();
+                clearHold();
                 for (var i = 0; i < listeners.length; i++) {
                     listeners[i][0].removeEventListener(listeners[i][1], listeners[i][2]);
                 }
@@ -718,6 +884,26 @@
     // Drawing again after the settle makes a live swap end up exactly like a
     // reload.
     document.addEventListener('htmx:afterSettle', refresh);
+
+    // What may replace the screen. A response to a submit counts only while the
+    // form that sent it is still there: once the host has moved on it would put
+    // the old question back. And fetching the screen that is already shown (two
+    // events for one change) must not wipe what the player is typing.
+    document.addEventListener('htmx:beforeSwap', function (evt) {
+        var detail = evt.detail;
+        if (!detail || !detail.xhr) return;
+        var sender = senders.get(detail.xhr);
+        if (sender) {
+            if (document.body.contains(sender.form)) sender.beforeSwap(detail);
+            else detail.shouldSwap = false;
+            return;
+        }
+        var shown = document.querySelector('#main-content [data-screen]');
+        if (shown && document.getElementById('estimate-form') && detail.requestConfig.verb === 'get'
+            && detail.xhr.responseText.indexOf('data-screen="' + shown.getAttribute('data-screen') + '"') >= 0) {
+            detail.shouldSwap = false;
+        }
+    });
 
     global.AnswerInput = {
         init: init,

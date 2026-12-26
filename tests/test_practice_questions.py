@@ -139,3 +139,27 @@ class TestSigmaWhatIf:
         await _answer(gm, mu=50.0, sigma=1.0000000000000002)
         await advance_to(gm, GamePhase.REVEAL_ANSWER)
         assert gm.state.sigma_what_if("p1") == []
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("counted", [False, True], ids=["practice-only", "one-counts"])
+async def test_nobody_wins_a_quiz_of_practice_questions(counted):
+    questions = [PRACTICE, Question(text="Q", answer=100.0)] if counted else [PRACTICE]
+    gm = games["q"] = GameManager(questions)
+    try:
+        await gm.add_participant("p1", "Alice")
+        while gm.state.phase != GamePhase.END:
+            await gm.advance_phase()
+        client = TestClient(app, cookies={"participant_id": "p1"})
+        for page in ("participant", "projector", "quizmaster"):
+            html = client.get(f"/fragments/{page}?q", auth=("quizmaster", "test-password")).text
+            assert "Game Over" in html
+            assert ("\U0001f947" in html) == counted, page
+            assert ('data-testid="practice-only"' in html) != counted, page
+            if not counted:
+                assert "place" not in html
+                assert "0.0" not in html
+                assert "Final Standings" not in html
+                assert "&#127881;" not in html
+    finally:
+        games.clear()
