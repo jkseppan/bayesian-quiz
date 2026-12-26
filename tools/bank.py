@@ -567,14 +567,17 @@ def cmd_build(bank: Bank, args) -> None:
     store = page / "store"
     if store.exists():
         shutil.rmtree(store)
-    (store / "fetch" / "snapshots").mkdir(parents=True)
+    store.mkdir(parents=True)
     shutil.copy(bank.path, store / "bank.json")
     for path in bank.root.glob("*.txt"):
         shutil.copy(path, store / path.name)
-    for path in (bank.root / "fetch").glob("*.py"):
-        shutil.copy(path, store / "fetch" / path.name)
-    for path in (bank.root / "fetch" / "snapshots").glob("*.json"):
-        shutil.copy(path, store / "fetch" / "snapshots" / path.name)
+    # One file for all fetch scripts and snapshots, keyed by path below fetch/.
+    fetch_dir = bank.root / "fetch"
+    bundle = {
+        str(path.relative_to(fetch_dir)): path.read_text()
+        for path in sorted([*fetch_dir.glob("*.py"), *(fetch_dir / "snapshots").glob("*.json")])
+    }
+    (store / "fetch.json").write_text(json.dumps(bundle, indent=0, ensure_ascii=False))
     # The tooling commits too, in case the branch cannot be pushed from this session.
     repo = Path(__file__).parent.parent
     patch = subprocess.run(
