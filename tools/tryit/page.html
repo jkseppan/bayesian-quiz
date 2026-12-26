@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Answer screen try-out</title>
+    <meta name="claude:search" content="A try-out of a live quiz's phone answer screen. Pick one of four demo questions, type a best guess and how sure you are against a 30-second timer, then see the correct answer, your points and how a simulated room of players answered. Underneath are a short feedback form whose answers are saved, a status list of what is tested, and notes for running the quiz. A plain working page for a phone, in light and dark, with the playable screen set in a dark frame.">
+    <!-- htmx must not create inline scripts here: demo.js runs the fragments' scripts instead. -->
+    <meta name="htmx-config" content='{"allowScriptTags": false}'>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="[[FONTS_HREF]]" rel="stylesheet">
+    <!-- The same Tailwind browser build, htmx and static scripts as the app's participant page. -->
+    <script src="[[TAILWIND_SRC]]"></script>
+    <script src="[[HTMX_SRC]]"></script>
+[[STATIC_SCRIPTS]]
+    <style>
+        /* ---- The page around the demo. Every rule here is scoped to .tk, so
+           nothing reaches into the player's screen. ---- */
+        :root {
+            /* Layout: one column with a 16px gutter. The player's screen sits in a
+               dark-edged frame: edge to edge on a phone, phone-width on a wide screen. */
+            --tk-page: #e7e9f2;
+            --tk-surface: #ffffff;
+            --tk-field: #f6f7fb;
+            --tk-ink: #14172a;
+            --tk-muted: #4d5470;
+            --tk-line: #c3c8dc;
+            --tk-accent: #4338ca;
+            --tk-accent-ink: #ffffff;
+            --tk-accent-wash: #e6e8fb;
+            --tk-frame: #14172a;
+            --tk-frame-ink: #ffffff;
+            --tk-good: #047857;
+            --tk-good-wash: #d5f5e6;
+            --tk-warn: #92400e;
+            --tk-warn-wash: #fdeec4;
+            --tk-bad: #b91c1c;
+            --tk-bad-wash: #fde3e3;
+            --tk-display: 'Space Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
+            --tk-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+            color-scheme: light;
+        }
+        @media (prefers-color-scheme: dark) {
+            :root:not([data-theme="light"]) {
+                --tk-page: #090b16;
+                --tk-surface: #151930;
+                --tk-field: #0e1124;
+                --tk-ink: #eceefb;
+                --tk-muted: #a4aaca;
+                --tk-line: #333a60;
+                --tk-accent: #a5b4fc;
+                --tk-accent-ink: #14172a;
+                --tk-accent-wash: #232a57;
+                --tk-frame: #454d94;
+                --tk-frame-ink: #ffffff;
+                --tk-good: #6ee7b7;
+                --tk-good-wash: #0c3d2e;
+                --tk-warn: #fcd34d;
+                --tk-warn-wash: #47310a;
+                --tk-bad: #fca5a5;
+                --tk-bad-wash: #4c1717;
+                color-scheme: dark;
+            }
+        }
+        :root[data-theme="dark"] {
+            --tk-page: #090b16;
+            --tk-surface: #151930;
+            --tk-field: #0e1124;
+            --tk-ink: #eceefb;
+            --tk-muted: #a4aaca;
+            --tk-line: #333a60;
+            --tk-accent: #a5b4fc;
+            --tk-accent-ink: #14172a;
+            --tk-accent-wash: #232a57;
+            --tk-frame: #454d94;
+            --tk-frame-ink: #ffffff;
+            --tk-good: #6ee7b7;
+            --tk-good-wash: #0c3d2e;
+            --tk-warn: #fcd34d;
+            --tk-warn-wash: #47310a;
+            --tk-bad: #fca5a5;
+            --tk-bad-wash: #4c1717;
+            color-scheme: dark;
+        }
+
+        html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+        body { margin: 0; background: var(--tk-page); color: var(--tk-ink); font-family: var(--tk-display); font-size: 16px; line-height: 1.5; }
+        .page { box-sizing: border-box; max-width: 680px; margin: 0 auto; padding: 24px 16px 56px; display: flex; flex-direction: column; gap: 32px; }
+
+        :where(.tk, .tk *) { box-sizing: border-box; margin: 0; padding: 0; }
+        .tk [hidden] { display: none !important; }
+        .tk { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+        .tk h1 { font-size: 28px; line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; text-wrap: balance; }
+        .tk h2 { font-size: 20px; line-height: 1.25; font-weight: 700; text-wrap: balance; display: flex; align-items: baseline; gap: 10px; }
+        .tk h3 { font-size: 17px; line-height: 1.3; font-weight: 600; text-wrap: balance; }
+        .tk p, .tk li, .tk dd, .tk dt { max-width: 65ch; }
+        .tk a { color: var(--tk-accent); text-decoration: underline; text-underline-offset: 2px; }
+        .tk :focus-visible { outline: 3px solid var(--tk-accent); outline-offset: 2px; }
+        .tk .eyebrow { font-family: var(--tk-mono); font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--tk-muted); }
+        .tk .num { font-family: var(--tk-mono); font-size: 14px; font-weight: 600; color: var(--tk-accent-ink); background: var(--tk-accent); border-radius: 6px; padding: 1px 7px; flex: none; position: relative; top: -2px; }
+        .tk .muted { color: var(--tk-muted); }
+        .tk .small { font-size: 14px; line-height: 1.45; }
+        .tk code, .tk pre { font-family: var(--tk-mono); font-size: 13px; }
+        .tk code { background: var(--tk-accent-wash); border-radius: 4px; padding: 1px 5px; white-space: nowrap; }
+        .tk pre { background: var(--tk-field); border: 1px solid var(--tk-line); border-radius: 10px; padding: 10px 12px; overflow-x: auto; line-height: 1.5; }
+        .tk pre code { background: none; padding: 0; white-space: pre; }
+
+        /* The chooser */
+        .tk .picks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+        .tk .pick { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; min-height: 72px; padding: 10px 12px; font: inherit; color: var(--tk-ink); background: var(--tk-surface); border: 1.5px solid var(--tk-line); border-radius: 12px; cursor: pointer; touch-action: manipulation; }
+        .tk .pick-title { font-size: 16px; line-height: 1.25; font-weight: 600; display: flex; align-items: baseline; gap: 7px; }
+        .tk .pick-title::before { content: ''; flex: none; width: 0; height: 0; border-style: solid; border-width: 5px 0 5px 8px; border-color: transparent transparent transparent var(--tk-accent); }
+        .tk .pick-blurb { font-size: 13px; line-height: 1.35; color: var(--tk-muted); }
+        .tk .pick[aria-pressed="true"] { border-color: var(--tk-accent); background: var(--tk-accent-wash); }
+        .tk .pick:active { background: var(--tk-accent-wash); }
+
+        /* The frame around the player's screen */
+        .frame { box-sizing: border-box; align-self: flex-start; width: 100%; max-width: 396px; border: 3px solid var(--tk-frame); border-radius: 20px; background: var(--tk-frame); overflow: clip; scroll-margin-top: 0; }
+        .tk.frame-bar, .tk.frame-foot { flex-direction: row; align-items: center; justify-content: space-between; gap: 4px 12px; min-height: 44px; padding: 0 12px; background: var(--tk-frame); color: var(--tk-frame-ink); }
+        .tk.frame-foot { flex-wrap: wrap; justify-content: flex-end; padding: 6px 12px; }
+        .tk .frame-label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; font-family: var(--tk-mono); font-size: 12px; line-height: 1.4; letter-spacing: 0.05em; text-transform: uppercase; }
+        .tk .frame-name { font-weight: 600; }
+        .tk .frame-tag { opacity: 0.8; }
+        .tk .barlink { flex: none; min-height: 44px; padding: 0 4px; font: inherit; font-size: 14px; font-weight: 500; color: var(--tk-frame-ink); background: none; border: 0; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; touch-action: manipulation; }
+        .tk .barlink:disabled { opacity: 0.55; text-decoration: none; cursor: default; }
+        .tk .barbtn { flex: none; min-height: 44px; padding: 0 16px; font: inherit; font-size: 15px; font-weight: 600; color: var(--tk-frame); background: var(--tk-frame-ink); border: 0; border-radius: 10px; cursor: pointer; touch-action: manipulation; }
+        .tk.frame-bar :focus-visible, .tk.frame-foot :focus-visible { outline-color: var(--tk-frame-ink); outline-offset: -3px; }
+        #tryit-screen { min-height: 300px; }
+        @media (max-width: 520px) {
+            /* On a phone the screen fills the width, as the real page does. */
+            .frame { align-self: stretch; width: auto; max-width: none; margin: 0 -16px; border-left: 0; border-right: 0; border-radius: 0; }
+        }
+
+        /* The asks */
+        .tk .ask { display: flex; flex-direction: column; gap: 16px; padding: 16px; background: var(--tk-surface); border: 1px solid var(--tk-line); border-radius: 14px; }
+        .tk .ask-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+        .tk .ask-head h3 { display: flex; align-items: baseline; gap: 8px; }
+        .tk .letter { font-family: var(--tk-mono); font-size: 13px; font-weight: 600; color: var(--tk-accent); flex: none; }
+        .tk fieldset { border: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+        .tk legend, .tk .label { font-size: 15px; line-height: 1.35; font-weight: 600; float: none; width: auto; }
+        .tk .field { display: flex; flex-direction: column; gap: 6px; }
+        .tk .hint { font-size: 13px; line-height: 1.4; color: var(--tk-muted); }
+        .tk .choices { display: flex; flex-wrap: wrap; gap: 8px; }
+        .tk .choice { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 14px 6px 12px; font-size: 15px; line-height: 1.3; background: var(--tk-field); border: 1.5px solid var(--tk-line); border-radius: 999px; cursor: pointer; touch-action: manipulation; }
+        .tk .choice input { flex: none; width: 18px; height: 18px; accent-color: var(--tk-accent); }
+        .tk .choice:has(input:checked) { border-color: var(--tk-accent); background: var(--tk-accent-wash); }
+        .tk .choice:has(input:focus-visible) { outline: 3px solid var(--tk-accent); outline-offset: 2px; }
+        .tk .choice input:focus-visible { outline: none; }
+        .tk .choices.stack { flex-direction: column; }
+        .tk .choices.stack .choice { align-items: flex-start; border-radius: 12px; padding: 10px 12px; }
+        .tk .choices.stack .choice input { margin-top: 2px; }
+        .tk .choice-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+        .tk .choice-note { font-size: 13px; line-height: 1.4; color: var(--tk-muted); }
+        .tk textarea, .tk input[type="text"] { display: block; width: 100%; font: inherit; font-size: 16px; line-height: 1.4; color: var(--tk-ink); background: var(--tk-field); border: 1.5px solid var(--tk-line); border-radius: 10px; padding: 10px 12px; }
+        .tk textarea { min-height: 88px; resize: vertical; }
+        .tk textarea:focus-visible, .tk input[type="text"]:focus-visible { outline-offset: 0; border-color: var(--tk-accent); }
+        .tk blockquote { border-left: 3px solid var(--tk-accent); padding: 2px 0 2px 12px; font-size: 15px; line-height: 1.45; }
+        .tk .example { font-family: var(--tk-mono); font-size: 14px; line-height: 1.6; font-variant-numeric: tabular-nums; list-style: none; background: var(--tk-field); border: 1px solid var(--tk-line); border-radius: 10px; padding: 8px 12px; }
+        .tk .example b { font-weight: 600; }
+        .tk .save-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+        .tk .btn { min-height: 44px; padding: 0 18px; font: inherit; font-size: 15px; font-weight: 600; color: var(--tk-accent-ink); background: var(--tk-accent); border: 1.5px solid var(--tk-accent); border-radius: 10px; cursor: pointer; touch-action: manipulation; }
+        .tk .btn.quiet { color: var(--tk-accent); background: transparent; }
+        .tk .btn:disabled { color: var(--tk-muted); background: transparent; border-color: var(--tk-line); cursor: default; }
+        .tk .save-msg { font-size: 14px; line-height: 1.4; color: var(--tk-bad); flex: 1 1 200px; }
+
+        /* State, in form as well as words */
+        .tk .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; line-height: 1.2; font-weight: 600; padding: 4px 10px 4px 8px; border-radius: 999px; border: 1.5px solid var(--tk-line); color: var(--tk-muted); background: transparent; white-space: nowrap; }
+        .tk .pill::before { content: ''; flex: none; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid currentColor; }
+        .tk .pill[data-state="saved"], .tk .pill[data-state="met"] { color: var(--tk-good); background: var(--tk-good-wash); border-color: var(--tk-good); }
+        .tk .pill[data-state="saved"]::before, .tk .pill[data-state="met"]::before { width: 9px; height: 5px; border: 0; border-radius: 0; border-left: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: translateY(-1px) rotate(-45deg); }
+        .tk .pill[data-state="unsaved"], .tk .pill[data-state="in-progress"] { color: var(--tk-warn); background: var(--tk-warn-wash); border-color: var(--tk-warn); }
+        .tk .pill[data-state="unsaved"]::before { background: currentColor; }
+        .tk .pill[data-state="in-progress"]::before { background: linear-gradient(90deg, currentColor 50%, transparent 50%); }
+        .tk .pill[data-state="failed"], .tk .pill[data-state="not-met"] { color: var(--tk-bad); background: var(--tk-bad-wash); border-color: var(--tk-bad); }
+        .tk .pill[data-state="failed"]::before, .tk .pill[data-state="not-met"]::before { width: 10px; height: 2px; border: 0; border-radius: 0; background: currentColor; }
+        .tk .notice { font-size: 14px; line-height: 1.45; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--tk-line); background: var(--tk-surface); }
+        .tk .notice[data-tone="warn"] { border-color: var(--tk-warn); background: var(--tk-warn-wash); color: var(--tk-ink); }
+
+        /* Status */
+        .tk .facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 16px; font-size: 15px; }
+        .tk .facts dt { color: var(--tk-muted); }
+        .tk .facts dd { font-weight: 500; overflow-wrap: anywhere; }
+        .tk .targets, .tk .limits, .tk .steps { list-style: none; display: flex; flex-direction: column; }
+        .tk .targets { gap: 0; border: 1px solid var(--tk-line); border-radius: 14px; background: var(--tk-surface); overflow: clip; }
+        .tk .target { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px 16px; border-top: 1px solid var(--tk-line); }
+        .tk .target:first-child { border-top: 0; }
+        .tk .target-name { font-size: 15px; line-height: 1.35; font-weight: 600; }
+        .tk .target-detail, .tk .target-caveat { font-size: 14px; line-height: 1.45; }
+        .tk .target-caveat { color: var(--tk-muted); }
+        .tk .limits, .tk .steps { gap: 8px; }
+        .tk .limits li, .tk .steps li { position: relative; padding-left: 18px; font-size: 15px; line-height: 1.45; }
+        .tk .limits li::before, .tk .steps li::before { content: ''; position: absolute; left: 2px; top: 0.6em; width: 6px; height: 6px; border-radius: 50%; background: var(--tk-muted); }
+        .tk.foot { font-size: 13px; line-height: 1.45; color: var(--tk-muted); border-top: 1px solid var(--tk-line); padding-top: 16px; gap: 4px; }
+        .tk #copy-box { display: flex; flex-direction: column; gap: 8px; }
+        .tk #copy-text { font-family: var(--tk-mono); font-size: 13px; min-height: 160px; }
+        @media (max-width: 359px) {
+            .tk h1 { font-size: 25px; }
+            .tk .ask { padding: 14px 12px; }
+        }
+    </style>
+    <style>
+        /* ---- The app's own styles, as build.py found them in the participant
+           page (templates/base.html and templates/participant.html). The only
+           change: what the app sets on <body> is set on #tryit-screen here. ---- */
+[[APP_STYLES]]
+    </style>
+</head>
+<body>
+<main class="page">
+
+    <header class="tk">
+        <p class="eyebrow">For the quiz organiser</p>
+        <h1>Answer screen try-out</h1>
+        <p>The new answer screen for players&rsquo; phones, playable here before it goes live. Give it ten minutes on your iPhone, then answer the four questions underneath.</p>
+    </header>
+
+    <section class="tk" id="try" aria-labelledby="try-heading">
+        <h2 id="try-heading"><span class="num">1</span> Play a question</h2>
+        <p>Pick one. The 30-second timer starts at once, as it does on the night.</p>
+        <div class="picks" id="chooser">
+[[CHOOSER]]
+        </div>
+    </section>
+
+    <div class="frame" id="frame" data-phase="lobby">
+        <div class="tk frame-bar">
+            <p class="frame-label"><span class="frame-name">Player&rsquo;s screen</span> <span class="frame-tag">the real page</span></p>
+            <button type="button" class="barlink" id="skip-timer" hidden>Skip the timer</button>
+        </div>
+        <div id="sse" hidden></div>
+        <div id="tryit-screen" class="[[SCREEN_CLASS]]">
+[[MAIN_OPEN]]
+[[LOBBY]]
+</div>
+        </div>
+        <div class="tk frame-foot">
+            <button type="button" class="barlink" id="reload-screen">Reload this screen</button>
+            <button type="button" class="barbtn" id="try-another" hidden>Try another question</button>
+        </div>
+    </div>
+
+    <p class="tk small muted" id="what-is-real">Between the two bars is the app&rsquo;s own page, running the app&rsquo;s own code. It follows your phone&rsquo;s light or dark setting, as the real page does. The 40 other players are simulated, and what you type there goes nowhere.</p>
+
+    <section class="tk" id="asks" aria-labelledby="asks-heading">
+        <h2 id="asks-heading"><span class="num">2</span> Four things I need from you</h2>
+        <p>Short answers are fine. Each part saves on its own.</p>
+        <p class="notice" id="save-notice" role="status">Checking for answers you saved earlier&hellip;</p>
+
+        <form class="ask" id="ask-phone-test" data-doc="phone-test" novalidate>
+            <div class="ask-head">
+                <h3><span class="letter">A</span> After ten minutes on your iPhone</h3>
+                <span class="pill" data-role="state" data-state="empty">Not saved yet</span>
+            </div>
+            <fieldset>
+                <legend>Could you answer inside 30 seconds with one thumb?</legend>
+                <div class="choices">
+                    <label class="choice"><input type="radio" name="thumb" id="thumb-yes" value="yes"><span>Yes</span></label>
+                    <label class="choice"><input type="radio" name="thumb" id="thumb-mostly" value="mostly"><span>Mostly</span></label>
+                    <label class="choice"><input type="radio" name="thumb" id="thumb-no" value="no"><span>No</span></label>
+                </div>
+            </fieldset>
+            <fieldset>
+                <legend>Did the keyboard hide anything you needed?</legend>
+                <div class="choices">
+                    <label class="choice"><input type="radio" name="kb" id="kb-no" value="no"><span>No</span></label>
+                    <label class="choice"><input type="radio" name="kb" id="kb-yes" value="yes"><span>Yes</span></label>
+                </div>
+                <div class="field">
+                    <label class="hint" for="kb-what">If yes, what did it hide?</label>
+                    <input type="text" id="kb-what" autocomplete="off">
+                </div>
+            </fieldset>
+            <fieldset>
+                <legend>Did the decimal comma work?</legend>
+                <p class="hint">Type a guess like 12,5.</p>
+                <div class="choices">
+                    <label class="choice"><input type="radio" name="comma" id="comma-yes" value="yes"><span>Yes</span></label>
+                    <label class="choice"><input type="radio" name="comma" id="comma-no" value="no"><span>No</span></label>
+                    <label class="choice"><input type="radio" name="comma" id="comma-untried" value="not tried"><span>Did not try</span></label>
+                </div>
+            </fieldset>
+            <fieldset>
+                <legend>Did the +/&minus; button work?</legend>
+                <p class="hint">It is on the Practice and Below zero questions.</p>
+                <div class="choices">
+                    <label class="choice"><input type="radio" name="sign" id="sign-yes" value="yes"><span>Yes</span></label>
+                    <label class="choice"><input type="radio" name="sign" id="sign-no" value="no"><span>No</span></label>
+                    <label class="choice"><input type="radio" name="sign" id="sign-untried" value="not tried"><span>Did not try</span></label>
+                </div>
+            </fieldset>
+            <div class="field">
+                <label class="label" for="confusing">Anything confusing?</label>
+                <textarea id="confusing" rows="3"></textarea>
+            </div>
+            <div class="save-row">
+                <button type="submit" class="btn" data-role="save" disabled>Save this part</button>
+                <span class="save-msg" data-role="message" role="alert"></span>
+            </div>
+        </form>
+
+        <form class="ask" id="ask-lognormal-questions" data-doc="lognormal-questions" novalidate>
+            <div class="ask-head">
+                <h3><span class="letter">B</span> Which 19 January questions should be log-normal?</h3>
+                <span class="pill" data-role="state" data-state="empty">Not saved yet</span>
+            </div>
+            <p>Rule of thumb: if sensible guesses could differ by more than about a factor of five, mark the question log-normal. Players then give a best guess and a &ldquo;times or divide by&rdquo; factor instead of a plus-or-minus.</p>
+            <p>The one line to add to such a question in the quiz file:</p>
+            <pre><code>Distribution: lognormal</code></pre>
+            <div class="field">
+                <label class="label" for="lognormal-list">Questions to mark, one per line</label>
+                <textarea id="lognormal-list" rows="4"></textarea>
+            </div>
+            <div class="save-row">
+                <button type="submit" class="btn" data-role="save" disabled>Save this part</button>
+                <span class="save-msg" data-role="message" role="alert"></span>
+            </div>
+        </form>
+
+        <form class="ask" id="ask-practice-wording" data-doc="practice-wording" novalidate>
+            <div class="ask-head">
+                <h3><span class="letter">C</span> The practice question</h3>
+                <span class="pill" data-role="state" data-state="empty">Not saved yet</span>
+            </div>
+            <fieldset>
+                <legend>Which question should open the night?</legend>
+                <div class="choices stack">
+                    <label class="choice"><input type="radio" name="practice" id="practice-stadium" value="stadium">
+                        <span class="choice-text"><span id="practice-stadium-text">How tall is the tower of the Helsinki Olympic Stadium, in metres?</span>
+                        <span class="choice-note">72.71&nbsp;m. The popular story ties the height to Matti J&auml;rvinen&rsquo;s 1932 Olympic javelin throw. World Athletics has disputed that story, so the factoid would say &ldquo;the story goes&rdquo;. This is the practice question in the demo above.</span></span></label>
+                    <label class="choice"><input type="radio" name="practice" id="practice-piano" value="piano">
+                        <span class="choice-text"><span id="practice-piano-text">How many keys does a standard piano have?</span>
+                        <span class="choice-note">88.</span></span></label>
+                    <label class="choice"><input type="radio" name="practice" id="practice-football" value="football">
+                        <span class="choice-text"><span id="practice-football-text">How many minutes does a regular football match last, without stoppage time?</span>
+                        <span class="choice-note">90.</span></span></label>
+                    <label class="choice"><input type="radio" name="practice" id="practice-own" value="own">
+                        <span class="choice-text"><span>My own</span></span></label>
+                </div>
+                <div class="field">
+                    <label class="hint" for="practice-own-text">Your own practice question</label>
+                    <input type="text" id="practice-own-text" autocomplete="off">
+                </div>
+            </fieldset>
+            <div class="field">
+                <p class="label" id="coaching-label">The line shown under the practice question</p>
+                <blockquote id="coaching-line">[[COACHING_LINE]]</blockquote>
+                <label class="hint" for="coaching-reword">Your wording. Leave it empty to keep the line as it is.</label>
+                <textarea id="coaching-reword" rows="3"></textarea>
+            </div>
+            <div class="save-row">
+                <button type="submit" class="btn" data-role="save" disabled>Save this part</button>
+                <span class="save-msg" data-role="message" role="alert"></span>
+            </div>
+        </form>
+
+        <form class="ask" id="ask-low-guess-scoring" data-doc="low-guess-scoring" novalidate>
+            <div class="ask-head">
+                <h3><span class="letter">D</span> One scoring decision</h3>
+                <span class="pill" data-role="state" data-state="empty">Not saved yet</span>
+            </div>
+            <p>On a log-normal question a very low guess is cheap. The score is measured in the question&rsquo;s own units, so a guess near zero can never be further off than the answer itself.</p>
+            <p>On the Intel 4004 question (answer [[LOW_GUESS_ANSWER]], Scale [[LOW_GUESS_SCALE]]):</p>
+            <ul class="example">
+                <li>1 &times;&divide; 1.1 scores <b>[[LOW_GUESS_LOW_POINTS]]</b> points</li>
+                <li>[[LOW_GUESS_HIGH]] &times;&divide; 3 scores <b>[[LOW_GUESS_HIGH_POINTS]]</b> points</li>
+            </ul>
+            <p>Ten times too high loses nearly everything, while a guess of 1 keeps more than half. A normal question behaves the same way today.</p>
+            <fieldset>
+                <legend>What should happen?</legend>
+                <div class="choices stack">
+                    <label class="choice"><input type="radio" name="lowguess" id="lowguess-leave" value="leave">
+                        <span class="choice-text"><span id="lowguess-leave-text">Leave it as it is</span></span></label>
+                    <label class="choice"><input type="radio" name="lowguess" id="lowguess-log" value="log-scale">
+                        <span class="choice-text"><span id="lowguess-log-text">Score log-normal questions on the log scale</span>
+                        <span class="choice-note">Ten times too low and ten times too high then cost the same.</span></span></label>
+                </div>
+            </fieldset>
+            <div class="field">
+                <label class="label" for="lowguess-note">A note, if you like</label>
+                <textarea id="lowguess-note" rows="2"></textarea>
+            </div>
+            <div class="save-row">
+                <button type="submit" class="btn" data-role="save" disabled>Save this part</button>
+                <span class="save-msg" data-role="message" role="alert"></span>
+            </div>
+        </form>
+
+        <div class="ask" id="copy-block">
+            <div class="save-row">
+                <button type="button" class="btn quiet" id="copy-answers">Copy my answers</button>
+                <span class="small muted" id="copy-msg" role="status">Copies all four parts as plain text, to paste to Claude.</span>
+            </div>
+            <div id="copy-box" hidden>
+                <label class="hint" for="copy-text">Your answers as text</label>
+                <textarea id="copy-text" rows="8" readonly></textarea>
+            </div>
+        </div>
+        <p class="small muted">Saved answers are kept with this page. Claude reads them from there, and so can anyone you share the page with. Until they are saved, they stay on this phone as a draft.</p>
+    </section>
+
+    <section class="tk" id="status" aria-labelledby="status-heading">
+        <h2 id="status-heading"><span class="num">3</span> Where the work stands</h2>
+        <p id="status-summary"></p>
+        <dl class="facts" id="status-facts"></dl>
+        <h3>Targets</h3>
+        <ul class="targets" id="status-targets"></ul>
+        <h3>Known limits</h3>
+        <ul class="limits" id="status-limits"></ul>
+        <p class="small muted" id="status-updated"></p>
+    </section>
+
+    <section class="tk" id="night" aria-labelledby="night-heading">
+        <h2 id="night-heading"><span class="num">4</span> Using it at the event</h2>
+        <ul class="steps">
+            <li>A question becomes log-normal with <code>Distribution: lognormal</code>. Its answer must be above zero.</li>
+            <li>A warm-up question is marked <code>Practice: yes</code>. It is scored and shown, and never counts in the standings.</li>
+            <li>On a log-normal question the checker&rsquo;s <code>Sigma</code> is the well-informed factor: 3 means &ldquo;within a factor of three&rdquo;.</li>
+            <li>Check the quiz before the night. Where a question has a <code>Sigma</code>, the checker warns when its <code>Scale</code> is off and suggests a better one; <code>-v</code> shows the simulated room:</li>
+        </ul>
+        <pre><code>just check-quiz &lt;slug&gt; -v</code></pre>
+        <pre><code>Question: How many keys does a standard piano have?
+Answer: 88
+Unit: keys
+Practice: yes
+
+Question: How many transistors did the Intel 4004 have?
+Answer: 2300
+Unit: transistors
+Distribution: lognormal
+Sigma: 3
+Scale: 4000</code></pre>
+    </section>
+
+    <footer class="tk foot">
+        <p id="build-info"></p>
+        <p>Rebuilt from the repository with <code>tools/tryit/build.py</code>.</p>
+    </footer>
+</main>
+
+<!-- The app's fragments, as its own template rendered them at build time. -->
+[[TEMPLATES]]
+
+<script type="application/json" id="tryit-data">[[DATA_JSON]]</script>
+<script type="application/json" id="tryit-status">[[STATUS_JSON]]</script>
+<script src="crps.js"></script>
+<script src="app-port.js"></script>
+<script src="fragment-scripts.js"></script>
+<script src="demo.js"></script>
+<script src="asks.js"></script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>

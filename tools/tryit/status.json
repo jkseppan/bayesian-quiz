@@ -1,0 +1,59 @@
+{
+  "updated": "2026-12-26T15:30:00Z",
+  "summary": "Built and tested on a branch. Not merged and not deployed: the quiz at pydata.win still has the old answer screen.",
+  "facts": [
+    {
+      "label": "Branch",
+      "value": "claude/inspiring-brown-yy1ond"
+    },
+    {
+      "label": "Pull request",
+      "value": "Draft #7 on GitHub",
+      "url": "https://github.com/jkseppan/bayesian-quiz/pull/7"
+    },
+    {
+      "label": "Merged",
+      "value": "No"
+    },
+    {
+      "label": "Deployed",
+      "value": "No"
+    },
+    {
+      "label": "Test suite",
+      "value": "781 passed"
+    }
+  ],
+  "targets": [
+    {
+      "name": "Log-normal CRPS agrees with numerical integration to 1e-9",
+      "state": "met",
+      "detail": "432 of 432 held-out cases. Worst relative error 8.3e-14."
+    },
+    {
+      "name": "No points lost to the input format on order-of-magnitude questions",
+      "state": "met",
+      "detail": "10 of 10 questions under 1%. Worst 0.35%.",
+      "caveat": "The old normal-only entry also passes this mark (at most 0.5%), because points are not a proper score. In mean CRPS the new format is 0 to 0.42% above ideal, and the natural normal entry 1.7 to 8.2%."
+    },
+    {
+      "name": "Every control at least 44 px on six phone sizes",
+      "state": "met",
+      "detail": "The held-out browser check passed 116 of 116 on six phone profiles, 320 to 412 px wide, in light and dark. A modelled first answer takes about 11 seconds, against a limit of 15.",
+      "caveat": "The phones were Chromium pretending to be iOS and Android, not real devices."
+    },
+    {
+      "name": "Reload shows the same screen",
+      "state": "met",
+      "detail": "The held-out check of a reload against the live screen passes.",
+      "caveat": "Checked in Chromium only."
+    }
+  ],
+  "limits": [
+    "Tested only in Chromium pretending to be iOS Safari and Android Chrome. The build machine has no real WebKit, which is why your ten minutes on a real iPhone matter.",
+    "Numbers from a million up read as words, such as \"2.67 billion\".",
+    "Nothing on the charts says \"log scale\" beyond the tick labels.",
+    "From the crowd chart onward the factoid is already in the projector page's source, hidden. It is the same on the version that is live today.",
+    "The question-bank tool still works out every question's Scale as if it were a normal question."
+  ]
+}
