@@ -56,7 +56,12 @@ def crps_lognormal(mu_log: float, sigma_log: float, true_value: float) -> float:
     if sigma_log <= 0:
         raise InvalidStandardDeviationError(f"sigma_log must be positive, got {sigma_log}")
 
-    mean = math.exp(mu_log + sigma_log * sigma_log / 2)
+    try:
+        mean = math.exp(mu_log + sigma_log * sigma_log / 2)
+    except OverflowError:
+        # Only an absurd guess (say 1e300) gets here. It is worth zero points, and one
+        # such player must not stop the reveal for the whole room.
+        return math.inf
     b = sigma_log / 2
     if true_value <= 0:
         return mean * math.erfc(b) - true_value

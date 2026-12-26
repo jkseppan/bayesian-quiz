@@ -8,6 +8,7 @@
 import argparse
 import asyncio
 import json
+import math
 import random
 
 import httpx
@@ -138,6 +139,7 @@ KNOWN_ANSWERS = {
     "How many years old is Python today?": 35.8,
     "How many contributors does scikit-learn have on GitHub?": 3100.0,
     "What is the mass of the Higgs boson in GeV?": 125.25,
+    "How many transistors did the Intel 4004, the first commercial microprocessor, have?": 2300.0,
 }
 
 
@@ -155,6 +157,13 @@ def generate_estimate(answer: float) -> tuple[float, float]:
     sigma = abs(answer) * random.uniform(0.05, 1.5)
     sigma = max(sigma, 0.1)
     return round(mu, 2), round(sigma, 2)
+
+
+def generate_lognormal_estimate(answer: float) -> tuple[float, float]:
+    """A best guess (> 0) and a "times or divide by" factor (> 1) for a lognormal question."""
+    best_guess = answer * math.exp(random.gauss(0.0, math.log(3)))
+    factor = random.uniform(1.2, 10.0)
+    return float(f"{best_guess:.2g}"), round(factor, 1)
 
 
 async def _request_with_retry(client, method, url, label, **kwargs):
@@ -205,11 +214,15 @@ async def run_player(player_index: int, slug: str, base_url: str, registered: as
 
                             phase = data.get("phase")
                             qi = data.get("current_question_index", -1)
-                            question_text = (data.get("question") or {}).get("text", "")
+                            question = data.get("question") or {}
+                            question_text = question.get("text", "")
 
                             if phase == "question_active" and qi != submitted_for_question:
                                 answer_hint = KNOWN_ANSWERS.get(question_text, 50.0)
-                                mu, sigma = generate_estimate(answer_hint)
+                                if question.get("distribution") == "lognormal":
+                                    mu, sigma = generate_lognormal_estimate(answer_hint)
+                                else:
+                                    mu, sigma = generate_estimate(answer_hint)
                                 await asyncio.sleep(random.uniform(0.5, 5.0))
                                 est_resp = await _request_with_retry(
                                     client, "post", f"/api/estimate?{slug}", label,

@@ -100,6 +100,59 @@ class TestScaleAgainstRoom:
         assert any("Sigma must be positive" in e for e in _messages(report, "error"))
 
 
+LOGNORMAL = (
+    "Question: How many transistors?\n"
+    "Answer: 2300\n"
+    "Unit: transistors\n"
+    "Scale: 4000\n"
+    "Distribution: lognormal\n"
+)
+
+
+class TestLognormal:
+    def test_scale_that_fits_the_factor_is_quiet(self, tmp_path):
+        text = LOGNORMAL + "Practice: yes\nSigma: 3\n"
+        assert check_text(text, tmp_path / "q.txt").findings == []
+
+    def test_scale_that_does_not_fit_warns_about_the_factor(self, tmp_path):
+        text = LOGNORMAL.replace("4000", "10") + "Sigma: 3\n"
+        [warning] = _messages(check_text(text, tmp_path / "q.txt"), "warning")
+        assert "(factor 3)" in warning
+        assert "try Scale 4000" in warning
+
+    @pytest.mark.parametrize("sigma", ["1", "0.5", "-2"])
+    def test_factor_of_at_most_one_is_an_error(self, tmp_path, sigma):
+        report = check_text(LOGNORMAL + f"Sigma: {sigma}\n", tmp_path / "q.txt")
+        assert any("must be greater than 1" in e for e in _messages(report, "error"))
+
+    def test_huge_factor_is_an_error(self, tmp_path):
+        report = check_text(LOGNORMAL + "Sigma: 2e6\n", tmp_path / "q.txt")
+        assert any("at most 1 million" in e for e in _messages(report, "error"))
+
+    def test_infinite_answer_is_reported_not_simulated(self, tmp_path):
+        text = LOGNORMAL.replace("2300", "inf") + "Sigma: 3\n"
+        report = check_text(text, tmp_path / "q.txt")
+        assert _messages(report, "error") == ["Answer is not a finite number"]
+
+    def test_wide_normal_question_suggests_lognormal(self, tmp_path):
+        text = GOOD.replace("Scale: 5", "Scale: 25") + "Sigma: 17.9\n"
+        report = check_text(text, tmp_path / "q.txt")
+        [finding] = report.findings
+        assert finding.level == "warning"
+        assert finding.line == 6
+        assert "consider Distribution: lognormal" in finding.message
+
+    def test_suggestion_joins_the_scale_warning(self, tmp_path):
+        report = check_text(GOOD + "Sigma: 40\n", tmp_path / "q.txt")
+        [warning] = _messages(report, "warning")
+        assert "try Scale" in warning
+        assert "consider Distribution: lognormal" in warning
+
+    def test_negative_answer_never_suggests_lognormal(self, tmp_path):
+        text = GOOD.replace("35.8", "-35.8").replace("Scale: 5", "Scale: 50") + "Sigma: 35\n"
+        assert check_text(text, tmp_path / "q.txt").findings == []
+
+
 FETCH_SCRIPT = """\
 import json, sys
 if "--replay" in sys.argv:
@@ -166,7 +219,7 @@ class TestApplyUpdates:
 class TestMain:
     def test_sample_quiz_passes(self, capsys):
         assert main(["sample"]) == 0
-        assert "3 question(s), 0 error(s), 0 warning(s)" in capsys.readouterr().out
+        assert "4 question(s), 0 error(s), 0 warning(s)" in capsys.readouterr().out
 
     def test_errors_give_exit_status_1(self, tmp_path, capsys):
         path = tmp_path / "bad.txt"

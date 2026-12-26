@@ -22,6 +22,7 @@ _WHITESPACE_RUN = re.compile(r"\s+")
 NORMAL = "normal"
 LOGNORMAL = "lognormal"
 DISTRIBUTIONS = (NORMAL, LOGNORMAL)
+MAX_FACTOR = 1e6  # largest "times or divide by" factor a player may enter
 
 
 def sanitize_nickname(raw: str) -> str:
@@ -50,6 +51,16 @@ class GamePhase(StrEnum):
     END = "end"
 
 
+_REVEALED_PHASES = frozenset(
+    {
+        GamePhase.REVEAL_ANSWER,
+        GamePhase.QUESTION_SCORES,
+        GamePhase.LEADERBOARD,
+        GamePhase.END,
+    }
+)
+
+
 @dataclass
 class Estimate:
     """A participant's estimate for a question."""
@@ -74,10 +85,12 @@ class Participant:
     nickname: str
     scores: dict[int, float] = field(default_factory=dict)  # question_index -> score
     estimates: dict[int, Estimate] = field(default_factory=dict)  # question_index -> estimate
+    practice_indexes: set[int] = field(default_factory=set)  # scored, but not in the total
 
     @property
     def total_score(self) -> float:
-        return sum(self.scores.values())
+        """Points that count in the standings: every score except those from practice."""
+        return sum(s for qi, s in self.scores.items() if qi not in self.practice_indexes)
 
 
 @dataclass
@@ -167,6 +180,62 @@ class GameState:
         results.sort(key=lambda r: r["points"], reverse=True)
         return results
 
+    def sigma_what_if(self, participant_id: str) -> list[dict]:
+        """The player's own estimate re-scored with half, the same and twice the width.
+
+        Shown after a practice reveal to teach what the uncertainty does to the points.
+        A lognormal width is the logarithm of the factor, so half as wide is the factor's
+        square root and twice as wide its square. Empty before the answer is revealed
+        (the points would give it away) and for a player without an estimate.
+        """
+        question = self.current_question
+        participant = self.participants.get(participant_id)
+        if question is None or participant is None or self.phase not in _REVEALED_PHASES:
+            return []
+        est = participant.estimates.get(self.current_question_index)
+        if est is None:
+            return []
+        rows = []
+        for label, width in (("Half as wide", 0.5), ("Your answer", 1), ("Twice as wide", 2)):
+            sigma = est.sigma**width if est.dist == LOGNORMAL else est.sigma * width
+            try:
+                crps = crps_estimate(est.dist, est.mu, sigma, question.answer)
+            except ValueError:
+                return []  # a width at the edge of what a float holds cannot be halved/doubled
+            rows.append({
+                "label": label,
+                "sigma": sigma,
+                "points": crps_to_points(crps, question.scale),
+            })
+        return rows
+
+
+def _validate_estimate(dist: str, mu: float, sigma: float) -> None:
+    """Raise ValueError, with a message for the player, if an estimate cannot be scored."""
+    if dist == LOGNORMAL:
+        if not math.isfinite(mu):
+            raise ValueError("Best guess must be a real number")
+        if mu <= 0:
+            raise ValueError("Best guess must be greater than zero")
+        if not math.isfinite(sigma):
+            raise ValueError("Factor must be a real number")
+        if sigma <= 1:
+            raise ValueError("Factor must be greater than 1")
+        if sigma > MAX_FACTOR:
+            raise ValueError("Factor must be at most 1 million")
+        # The 68% range is drawn on a log axis, so both of its ends must be usable numbers.
+        if mu / sigma == 0:
+            raise ValueError("Best guess must be a larger number")
+        if math.isinf(mu * sigma):
+            raise ValueError("Best guess must be a smaller number")
+        return
+    if not math.isfinite(mu):
+        raise ValueError("Estimate must be a real number")
+    if not math.isfinite(sigma):
+        raise ValueError("Uncertainty must be a real number")
+    if sigma <= 0:
+        raise ValueError("Uncertainty must be greater than zero")
+
 
 class GameManager:
     """Manages game state and broadcasts updates to connected clients."""
@@ -229,15 +298,9 @@ class GameManager:
             elapsed = time.monotonic() - self.state.question_started_at
             if elapsed > QUESTION_DURATION_SECONDS + GRACE_PERIOD_SECONDS:
                 raise ValueError("Time expired")
-        if not math.isfinite(mu):
-            raise ValueError("Estimate must be a real number")
-        if not math.isfinite(sigma):
-            raise ValueError("Uncertainty must be a real number")
-        if sigma <= 0:
-            raise ValueError("Uncertainty must be greater than zero")
-
         question = self.state.current_question
         dist = question.distribution if question else NORMAL
+        _validate_estimate(dist, mu, sigma)
         estimate = Estimate(mu=mu, sigma=sigma, dist=dist)
         self.state.participants[participant_id].estimates[
             self.state.current_question_index
@@ -261,7 +324,7 @@ class GameManager:
             GamePhase.QUESTION_ACTIVE: GamePhase.SHOW_DISTRIBUTION,
             GamePhase.SHOW_DISTRIBUTION: GamePhase.REVEAL_ANSWER,
             GamePhase.REVEAL_ANSWER: GamePhase.QUESTION_SCORES,
-            GamePhase.QUESTION_SCORES: GamePhase.LEADERBOARD,
+            GamePhase.QUESTION_SCORES: self._leaderboard_or_next_question,
             GamePhase.LEADERBOARD: self._next_question_or_end,
         }
 
@@ -316,6 +379,15 @@ class GameManager:
             est = participant.estimates[qi]
             crps = crps_estimate(question.distribution, est.mu, est.sigma, question.answer)
             participant.scores[qi] = crps_to_points(crps, question.scale)
+            if question.practice:
+                participant.practice_indexes.add(qi)
+
+    def _leaderboard_or_next_question(self) -> GamePhase:
+        """Show the standings, except after a practice question, which does not change them."""
+        question = self.state.current_question
+        if question and question.practice:
+            return self._next_question_or_end()
+        return GamePhase.LEADERBOARD
 
     def _next_question_or_end(self) -> GamePhase:
         """Move to next question or end the game."""

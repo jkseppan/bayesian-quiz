@@ -58,6 +58,43 @@ class TestSuggestScale:
         assert suggest_scale(10.0).scale > suggest_scale(1.0).scale
 
 
+class TestLognormalRoom:
+    @pytest.mark.parametrize("factor", [1.1, 1.5, 3.0, 10.0])
+    @pytest.mark.parametrize("answer", [0.002, 2300.0, 8e9])
+    def test_suggested_scale_lands_near_the_target(self, factor, answer):
+        room = suggest_scale(factor, distribution="lognormal", answer=answer)
+        assert room.in_band
+        assert 65 <= room.informed <= 85
+
+    def test_points_depend_on_answer_over_scale(self):
+        small = simulate_room(3.0, 4.0, distribution="lognormal", answer=2.3)
+        large = simulate_room(3.0, 4000.0, distribution="lognormal", answer=2300.0)
+        assert small.informed == pytest.approx(large.informed)
+
+    def test_better_informed_players_score_more(self):
+        room = simulate_room(3.0, 4000.0, distribution="lognormal", answer=2300.0)
+        assert room.median["well-informed"] > room.median["typical"] > room.median["guessing"]
+
+    def test_narrow_factor_is_like_a_normal_room(self):
+        """Times or divide by 1.01 on an answer of 100 is almost ± 1."""
+        lognormal = simulate_room(1.01, 1.5, distribution="lognormal", answer=100.0)
+        assert lognormal.informed == pytest.approx(simulate_room(1.0, 1.5).informed, abs=1)
+
+    def test_survives_the_widest_factor(self):
+        room = simulate_room(1e6, 1.0, distribution="lognormal", answer=1.0)
+        assert all(math.isfinite(points) for points in room.median.values())
+
+    @pytest.mark.parametrize("factor", [0.5, 1.0, 2e6, math.inf, math.nan])
+    def test_rejects_a_bad_factor(self, factor):
+        with pytest.raises(ValueError, match="must be greater than 1"):
+            simulate_room(factor, 1.0, distribution="lognormal", answer=1.0)
+
+    @pytest.mark.parametrize("answer", [None, 0.0, -1.0, math.inf])
+    def test_needs_a_positive_answer(self, answer):
+        with pytest.raises(ValueError, match="positive answer"):
+            suggest_scale(3.0, distribution="lognormal", answer=answer)
+
+
 class TestNiceScales:
     def test_brackets_the_target(self):
         scales = nice_scales(37.0)

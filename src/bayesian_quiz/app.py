@@ -5,7 +5,9 @@ import hashlib
 import io
 import json
 import logging
+import math
 import os
+import re
 import secrets
 import time
 from contextlib import asynccontextmanager
@@ -131,7 +133,7 @@ _MARKS = {"*": "\x01", "+": "\x02", "`": "\x03"}
 
 def _fmt_input(value: float) -> str:
     """A number as a player would type it: shortest exact form, no exponent, no ".0"."""
-    if value == int(value) and abs(value) < 1e15:
+    if value == int(value) and abs(value) < 1e16:  # above that, repr() has no ".0"
         return str(int(value))
     return format(Decimal(repr(value)), "f")
 
@@ -140,19 +142,43 @@ templates.env.filters["fmt_input"] = _fmt_input
 
 
 def _fmt_estimate(estimate) -> str:
-    """An estimate as text: "35 ± 5" (normal) or "5k times-or-divide-by 3" (lognormal)."""
+    """An estimate as text: "35 ± 5" (normal) or "5 000 \u00d7\u00f7 3" (lognormal)."""
     get = estimate.get if isinstance(estimate, dict) else lambda key: getattr(estimate, key)
-    if get("dist") == LOGNORMAL:
-        factor = float(f"{get('sigma'):.3g}")
-        return f"{_fmt_compact(get('mu'))} \u00d7\u00f7 {factor:g}"
-    return f"{_fmt_compact(get('mu'))} ± {_fmt_compact(get('sigma'))}"
+    mu = _fmt_compact(get("mu")).removesuffix(".0")
+    sigma = get("sigma")
+    if get("dist") != LOGNORMAL:
+        return f"{mu} ± {_fmt_compact(sigma).removesuffix('.0')}"
+    if sigma >= 1000:
+        factor = _fmt_compact(sigma).removesuffix(".0")
+    elif sigma >= 1.01:
+        factor = f"{sigma:.3g}"
+    else:
+        factor = f"{sigma:g}"  # three digits would turn 1.004 into a meaningless 1
+    return f"{mu} \u00d7\u00f7 {factor}"
 
 
 templates.env.filters["fmt_estimate"] = _fmt_estimate
 
 
+_PLAIN_NUMBER = re.compile(r"[+-]?([0-9]+([.,][0-9]*)?|[.,][0-9]+)([eE][+-]?[0-9]+)?")
+
+
+def _parse_number(text: str, name: str) -> float:
+    """Read a number the way people type or paste one on a phone.
+
+    Accepts a decimal comma or point, any kind of space (as a thousands separator or
+    around the number) and the Unicode minus. A lone comma is always the decimal
+    separator. Raises ValueError, naming the field for the player, for anything else.
+    """
+    compact = re.sub(r"\s+", "", text).replace("\u2212", "-")
+    if _PLAIN_NUMBER.fullmatch(compact):
+        value = float(compact.replace(",", "."))
+        if math.isfinite(value):
+            return value
+    raise ValueError(f"{name} must be a number")
+
+
 def _mini_markup(text: str) -> markupsafe.Markup:
-    import re
     escaped = str(markupsafe.escape(text))
     escaped = re.sub(r"\\([*+`])", lambda m: _MARKS[m.group(1)], escaped)
     result = re.sub(r"`([^`]+)`", r"<code>\1</code>", escaped)
@@ -328,6 +354,9 @@ def _serialize_state(game: GameManager) -> dict:
             {
                 "text": question.text,
                 "unit": question.unit,
+                "label": state.question_label(),
+                "distribution": question.distribution,
+                "practice": question.practice,
             }
             if question and state.phase in _QUESTION_VISIBLE_PHASES
             else None
@@ -553,8 +582,8 @@ async def register(
 @app.post("/api/estimate", response_class=HTMLResponse)
 async def submit_estimate(
     request: Request,
-    mu: Annotated[float, Form()],
-    sigma: Annotated[float, Form()],
+    mu: Annotated[str, Form()] = "",
+    sigma: Annotated[str, Form()] = "",
     participant_id: Annotated[str | None, Cookie()] = None,
 ):
     slug, game = _get_game(request)
@@ -566,7 +595,13 @@ async def submit_estimate(
         return HTMLResponse("<p>Participant not found</p>", status_code=404)
 
     try:
-        await game.submit_estimate(participant_id, mu, sigma)
+        question = game.state.current_question
+        lognormal = question is not None and question.distribution == LOGNORMAL
+        await game.submit_estimate(
+            participant_id,
+            _parse_number(mu, "Best guess" if lognormal else "Estimate"),
+            _parse_number(sigma, "Factor" if lognormal else "Uncertainty"),
+        )
     except ValueError as e:
         return HTMLResponse(f"<p>{e}</p>", status_code=400)
     return templates.TemplateResponse(
