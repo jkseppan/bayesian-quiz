@@ -9,7 +9,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from enum import StrEnum
 
-from bayesian_quiz.scoring import crps_normal, crps_to_points
+from bayesian_quiz.scoring import crps_estimate, crps_to_points
 
 logger = logging.getLogger(__name__)
 
@@ -123,6 +123,17 @@ class GameState:
             return self.questions[self.current_question_index]
         return None
 
+    def question_label(self, index: int | None = None) -> str:
+        """"Practice" for a practice question, else "Question N" counting only real ones."""
+        if index is None:
+            index = self.current_question_index
+        if not 0 <= index < len(self.questions):
+            return ""
+        if self.questions[index].practice:
+            return "Practice"
+        number = sum(1 for q in self.questions[: index + 1] if not q.practice)
+        return f"Question {number}"
+
     def get_current_estimates(self) -> list[Estimate]:
         """Get all estimates for the current question."""
         return [
@@ -142,13 +153,14 @@ class GameState:
             if qi not in p.estimates:
                 continue
             est = p.estimates[qi]
-            crps = crps_normal(est.mu, est.sigma, question.answer)
+            crps = crps_estimate(question.distribution, est.mu, est.sigma, question.answer)
             points = p.scores.get(qi, 0.0)
             results.append({
                 "nickname": p.nickname,
                 "participant_id": p.id,
                 "mu": est.mu,
                 "sigma": est.sigma,
+                "dist": est.dist,
                 "crps": crps,
                 "points": points,
             })
@@ -302,7 +314,7 @@ class GameManager:
             if qi not in participant.estimates or qi in participant.scores:
                 continue
             est = participant.estimates[qi]
-            crps = crps_normal(est.mu, est.sigma, question.answer)
+            crps = crps_estimate(question.distribution, est.mu, est.sigma, question.answer)
             participant.scores[qi] = crps_to_points(crps, question.scale)
 
     def _next_question_or_end(self) -> GamePhase:

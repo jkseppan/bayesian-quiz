@@ -9,6 +9,7 @@ import os
 import secrets
 import time
 from contextlib import asynccontextmanager
+from decimal import Decimal
 from pathlib import Path
 from typing import Annotated
 from uuid import uuid4
@@ -30,6 +31,7 @@ from fastapi.templating import Jinja2Templates
 
 from .questions import _SAFE_SLUG, list_quizzes
 from .state import (
+    LOGNORMAL,
     GRACE_PERIOD_SECONDS,
     QUESTION_DURATION_SECONDS,
     GameManager,
@@ -125,6 +127,27 @@ templates.env.filters["fmt_compact"] = _fmt_compact
 
 
 _MARKS = {"*": "\x01", "+": "\x02", "`": "\x03"}
+
+
+def _fmt_input(value: float) -> str:
+    """A number as a player would type it: shortest exact form, no exponent, no ".0"."""
+    if value == int(value) and abs(value) < 1e15:
+        return str(int(value))
+    return format(Decimal(repr(value)), "f")
+
+
+templates.env.filters["fmt_input"] = _fmt_input
+
+
+def _fmt_estimate(estimate) -> str:
+    """An estimate as text: "35 ± 5" (normal) or "5k ×÷ 3" (lognormal)."""
+    get = estimate.get if isinstance(estimate, dict) else lambda key: getattr(estimate, key)
+    if get("dist") == LOGNORMAL:
+        return f"{_fmt_compact(get('mu'))} ×÷ {float(f'{get("sigma"):.3g}'):g}"
+    return f"{_fmt_compact(get('mu'))} ± {_fmt_compact(get('sigma'))}"
+
+
+templates.env.filters["fmt_estimate"] = _fmt_estimate
 
 
 def _mini_markup(text: str) -> markupsafe.Markup:
