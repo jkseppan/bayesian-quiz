@@ -30,6 +30,7 @@ import math
 import random
 import re
 import shutil
+import subprocess
 import sys
 from collections import Counter
 from datetime import UTC, datetime
@@ -348,7 +349,11 @@ def cmd_panel(bank: Bank, args) -> None:
                     ok = all(isinstance(v, (int, float)) and math.isfinite(v) for v in (mu, sigma))
                     if q is None or not ok or sigma <= 0:
                         continue
-                    q["panel"].append({"who": path.stem, "rev": q["rev"], "mu": mu, "sigma": sigma})
+                    entry = {"who": path.stem, "rev": q["rev"], "mu": mu, "sigma": sigma}
+                    fun = item.get("fun")
+                    if isinstance(fun, (int, float)) and 1 <= fun <= 5:
+                        entry["fun"] = fun
+                    q["panel"].append(entry)
                     read += 1
         bank.save()
         print(f"read {read} estimates")
@@ -388,6 +393,8 @@ def cmd_scale(bank: Bank, args) -> None:
         if room.scale < 0.5:
             flags.add("small")  # the app's sigma input stops at 0.1 and shows one decimal
         q["flags"] = sorted(flags)
+        ratings = [p["fun"] for p in q["panel"] if p["rev"] == q["rev"] and "fun" in p]
+        q["fun"] = round(sum(ratings) / len(ratings), 2) if ratings else None
         done += 1
     bank.save()
     print(f"scaled {done} questions")
@@ -454,7 +461,7 @@ def cmd_build(bank: Bank, args) -> None:
     shortlist = _load_json(picks) if picks.is_file() else []
     keep = ("id", "theme", "kind", "intro", "question", "answer", "unit", "scale", "sigma",
             "factoid", "source", "evidence", "as_of", "tolerance", "fetch", "status", "flags",
-            "room", "dynamic", "notes")
+            "room", "dynamic", "notes", "fun")
     rows = []
     for q in sorted(bank.questions.values(), key=lambda q: _id_key(q["id"])):
         if q["status"] == "dropped":
@@ -493,6 +500,14 @@ def cmd_build(bank: Bank, args) -> None:
         shutil.copy(path, store / "fetch" / path.name)
     for path in (bank.root / "fetch" / "snapshots").glob("*.json"):
         shutil.copy(path, store / "fetch" / "snapshots" / path.name)
+    # The tooling commits too, in case the branch cannot be pushed from this session.
+    repo = Path(__file__).parent.parent
+    patch = subprocess.run(
+        ["git", "-C", str(repo), "format-patch", "--stdout", "origin/master..HEAD"],
+        capture_output=True, text=True, check=False,
+    )
+    if patch.returncode == 0 and patch.stdout:
+        (store / "tooling.patch").write_text(patch.stdout)
     print(f"wrote {files} quiz files and page data for {len(rows)} questions")
 
 

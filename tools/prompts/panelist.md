@@ -27,5 +27,10 @@ Scoring rewards being close *and* being honest about your uncertainty.
 Write the file named in your task: a JSON array with one object per question in `packet.json`:
 
 ```json
-{"id": "py-01", "mu": 120, "sigma": 30, "why": "at most 12 words on the reasoning"}
+{"id": "py-01", "mu": 120, "sigma": 30, "fun": 4, "why": "at most 12 words on the reasoning"}
 ```
+
+`fun` is how much this person would enjoy the question on the night, 1 to 5, judged before
+knowing the answer: 5 = "I lean forward, I have a way in, and I want to know"; 3 = "fine";
+1 = "no way in, could be anything" or "who cares" or "I either know it or I don't". Use the
+whole range: in a typical packet at most a quarter of the questions deserve a 5.

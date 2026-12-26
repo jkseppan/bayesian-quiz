@@ -232,8 +232,9 @@ function card(q, why) {
   pill.classList.add(q.status);
   const flags = node.querySelector(".flags");
   if (q.fetch) flags.append(el("span", { text: "live answer", title: "The answer changes over time; a fetch script prints today's value" }));
+  if (q.fun) flags.append(el("span", { text: `appeal ${q.fun.toFixed(1)} of 5`, title: "How much the simulated players said they would enjoy this question" }));
   for (const flag of q.flags || []) {
-    const label = { surprising: "panel was confidently wrong", wide: "guesses span a wide range", recall: "panel simply knew it" }[flag] || flag;
+    const label = { surprising: "panel was confidently wrong", wide: "guesses span a wide range", sharp: "an expert can nail it", small: "small numbers: check the unit" }[flag] || flag;
     flags.append(el("span", { text: label }));
   }
   const intro = node.querySelector(".intro");
@@ -289,6 +290,7 @@ function filtered() {
     const hay = `${q.id} ${q.question} ${q.intro} ${q.factoid} ${q.source} ${q.unit}`.toLowerCase();
     return words.every((word) => hay.includes(word));
   });
+  if (f.sort === "fun") rows.sort((a, b) => (b.fun || 0) - (a.fun || 0));
   if (f.sort === "short") rows.sort((a, b) => a.question.length + a.intro.length - b.question.length - b.intro.length);
   if (f.sort === "spread") {
     const spread = (q) => (q.room ? q.room["well-informed"] - q.room.guessing : -1);
