@@ -89,6 +89,46 @@ class TestIntroSlides:
         assert "Ultimate Answer to Life" not in html_slide0
 
 
+class TestQuestionActive:
+    """The answer screen; its modes and controls are covered in test_answer_screen_*.py."""
+
+    @pytest.mark.anyio
+    async def test_answer_form_has_the_contract_ids_and_hides_the_answer(self, client: TestClient):
+        gm = games[SLUG]
+        pid = _register(client, "Alice")
+        await gm.start_quiz()
+        assert gm.state.phase == GamePhase.QUESTION_ACTIVE
+
+        html = _fragment(client, pid)
+        for element_id in (
+            "participant-countdown",
+            "estimate-form",
+            "estimate-mu",
+            "estimate-sigma",
+            "answer-preview",
+            "answer-range",
+            "estimate-error",
+            "submit-btn",
+        ):
+            assert f'id="{element_id}"' in html
+        assert 'data-dist="normal"' in html
+        assert "What is the distinctive answer?" in html
+        assert "widgets" in html
+        assert DISTINCTIVE_ANSWER not in html
+
+    @pytest.mark.anyio
+    async def test_saved_answer_is_rendered_back_into_the_fields(self, client: TestClient):
+        gm = games[SLUG]
+        pid = _register(client, "Alice")
+        await gm.start_quiz()
+        await gm.submit_estimate(pid, mu=1250000.0, sigma=0.5)
+
+        html = _fragment(client, pid)
+        assert 'value="1250000"' in html  # as typed, not 1.25e+06
+        assert 'value="0.5"' in html
+        assert "Saved" in html
+
+
 class TestAnswerLeakage:
     @pytest.mark.anyio
     async def test_show_distribution_hides_answer_but_has_chart(self, client: TestClient):

@@ -1,19 +1,61 @@
+// --- Axis units ---------------------------------------------------------
+// A chart is drawn in "axis units": the plain value on a linear axis, and
+// log10(value) on a log axis. A log-normal estimate {mu: best guess, sigma:
+// "times or divide by" factor} is then an ordinary bell centred at log10(mu)
+// with standard deviation log10(sigma), so all the drawing code is shared.
+
+// Far beyond any quiz answer, but small enough that sums of a few of these
+// (and their ratios) stay finite.
+var MAX_ABS = 1e300;
+
+// Does this crowd belong on a log axis?
+function isLogChart(estimates) {
+    return !!(estimates && estimates.length && estimates[0].dist === "lognormal");
+}
+
+// A value in axis units, or null when it has no place on the axis (missing,
+// not finite, or not positive on a log axis).
+function toAxis(value, log) {
+    if (typeof value !== "number" || !isFinite(value)) return null;
+    if (log) return value > 0 ? Math.log10(value) : null;
+    return Math.max(-MAX_ABS, Math.min(MAX_ABS, value));
+}
+
+// An estimate as a bell in axis units, or null when it cannot be drawn.
+function toBell(estimate, log) {
+    var mu = toAxis(estimate.mu, log);
+    var sigma = log ? toAxis(estimate.sigma, true) : estimate.sigma;
+    if (mu === null || typeof sigma !== "number" || !(sigma >= 0) || !isFinite(sigma)) return null;
+    return {mu: mu, sigma: Math.min(sigma, MAX_ABS)};
+}
+
+function toBells(estimates, log) {
+    var bells = [];
+    for (var i = 0; i < estimates.length; i++) {
+        var b = toBell(estimates[i], log);
+        if (b) bells.push(b);
+    }
+    return bells;
+}
+
 // Pure function: compute a robust x-range for the estimates so a single wild
 // outlier can't stretch the axis. Returns {xMin, xMax} already 5%-padded.
 // `answer` is unioned into the range when it is a finite number (pass null to
 // keep the pure crowd view). No DOM access here so it is unit-testable.
-function computeRobustRange(estimates, answer) {
-    var n = estimates.length;
-    if (n === 0) return {xMin: -1, xMax: 1};
-
-    var los = [], his = [], mus = [];
-    for (var i = 0; i < n; i++) {
-        var mu = estimates[i].mu;
-        var sigma = estimates[i].sigma;
-        los.push(mu - 2.5 * sigma);
-        his.push(mu + 2.5 * sigma);
-        mus.push(mu);
-    }
+//
+// UNITS: estimates and answer go in as plain values, the range comes out in
+// AXIS UNITS: log10(value) when the chart is logarithmic, the plain value
+// otherwise. renderDistChart's options.xMin/xMax take the same units, so a
+// caller may interpolate between two ranges and hand the result back without
+// caring which axis it is; only to compare a value with a range must it be
+// converted first, with toAxis(value, isLogChart(estimates)).
+// `log` overrides the axis kind otherwise taken from the estimates.
+function computeRobustRange(estimates, answer, log) {
+    if (log === undefined) log = isLogChart(estimates);
+    var bells = toBells(estimates, log);
+    var ans = toAxis(answer, log);
+    var n = bells.length;
+    if (n === 0) return ans === null ? {xMin: -1, xMax: 1} : {xMin: ans - 1, xMax: ans + 1};
 
     function sortedNum(arr) {
         return arr.slice().sort(function (a, b) { return a - b; });
@@ -31,6 +73,20 @@ function computeRobustRange(estimates, answer) {
         return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
     }
 
+    var los = [], his = [], mus = [], sigmas = [], maxReach = 0;
+    for (var i = 0; i < n; i++) sigmas.push(bells[i].sigma);
+    // One huge factor ("times or divide by a million") spans many decades and
+    // would squash a small room into spikes: let it widen a log axis only up
+    // to three times the typical spread.
+    var sigmaCap = log ? 3 * median(sigmas) : Infinity;
+    for (var i = 0; i < n; i++) {
+        var reach = 2.5 * Math.min(bells[i].sigma, sigmaCap);
+        if (reach > maxReach) maxReach = reach;
+        los.push(bells[i].mu - reach);
+        his.push(bells[i].mu + reach);
+        mus.push(bells[i].mu);
+    }
+
     var xMin, xMax;
     if (n >= 8) {
         // Trim lone outliers: 10th pct of lower bounds, 90th pct of upper bounds.
@@ -46,30 +102,31 @@ function computeRobustRange(estimates, answer) {
     if (medMu < xMin) xMin = medMu;
     if (medMu > xMax) xMax = medMu;
 
-    // Guard degenerate spans (e.g. all estimates identical / sigma == 0).
-    if (!(xMax > xMin)) {
-        var center = (xMin + xMax) / 2;
-        var maxSigma = 0;
-        for (var j = 0; j < n; j++) {
-            if (estimates[j].sigma > maxSigma) maxSigma = estimates[j].sigma;
+    // Guard degenerate spans (e.g. all estimates identical / sigma == 0). A
+    // span too small for the tick labels to tell apart, or for floating point
+    // to resolve, counts as degenerate too.
+    var center = (xMin + xMax) / 2;
+    var minSpan = log ? 0.02 : Math.max(Math.abs(center) * 1e-6, 1e-200);
+    if (!(xMax - xMin >= minSpan)) {
+        var padAmt = log ? maxReach : Math.max.apply(null, sigmas);
+        if (!(2 * padAmt >= minSpan)) {
+            padAmt = log ? minSpan : Math.abs(center) * 0.05 || 1;
         }
-        var padAmt = maxSigma > 0 ? maxSigma : Math.max(1, Math.abs(center) * 0.05);
         xMin = center - padAmt;
         xMax = center + padAmt;
     }
 
     // All guesses non-negative (and the answer too, when shown): don't let the
     // 2.5-sigma tails drag the axis below zero for an obviously positive
-    // quantity (years, GWh, counts...).
+    // quantity (years, GWh, counts...). On a log axis zero is just the value 1.
     var minMu = Math.min.apply(null, mus);
-    var answerNonNeg = answer === null || answer === undefined || answer >= 0;
-    var nonNegAxis = minMu >= 0 && answerNonNeg;
+    var nonNegAxis = !log && minMu >= 0 && (ans === null || ans >= 0);
     if (nonNegAxis && xMin < 0) xMin = 0;
 
     // Union the answer in (when it must be included) then re-pad below.
-    if (answer !== null && answer !== undefined && isFinite(answer)) {
-        if (answer < xMin) xMin = answer;
-        if (answer > xMax) xMax = answer;
+    if (ans !== null) {
+        if (ans < xMin) xMin = ans;
+        if (ans > xMax) xMax = ans;
     }
 
     // Keep the existing 5% padding behavior (but never pad an all-positive
@@ -109,11 +166,42 @@ function decimalsFor(x) {
 // never mix "7,500" with "10k" or "750k" with "1.0M".
 function axisSuffix(step, axisMax) {
     if (step >= 1000 && axisMax >= 10000) {
+        if (axisMax >= 1e12) return {divisor: 1e12, suffix: "T"};
         if (axisMax >= 1e9) return {divisor: 1e9, suffix: "B"};
         if (axisMax >= 1e6) return {divisor: 1e6, suffix: "M"};
         return {divisor: 1e3, suffix: "k"};
     }
     return {divisor: 1, suffix: ""};
+}
+
+var SUPERSCRIPTS = {"-": "\u207b", "0": "\u2070", "1": "\u00b9", "2": "\u00b2", "3": "\u00b3",
+    "4": "\u2074", "5": "\u2075", "6": "\u2076", "7": "\u2077", "8": "\u2078", "9": "\u2079"};
+
+// "10\u2076"
+function powerOfTen(exponent) {
+    return "10" + String(exponent).replace(/./g, function (c) { return SUPERSCRIPTS[c] || ""; });
+}
+
+// "3\u00d710\u2076", or plain "10\u2076" when the leading factor is 1
+function formatPower(value) {
+    var parts = value.toExponential(9).split("e");
+    var mant = parseFloat(parts[0]);
+    var power = powerOfTen(parseInt(parts[1], 10));
+    if (Math.abs(mant) === 1) return (mant < 0 ? "-" : "") + power;
+    return mant + "\u00d7" + power;
+}
+
+// Format mantissa * 10^exponent for a log axis, where neighbouring ticks differ
+// by a factor, so each picks its own suffix: 0.01, 1, 20, 500, 1k, 1M, 10\u00b2\u2070.
+// `tiny` says the axis reaches below 0.0001: then every tick below 1 is written
+// as a power, rather than half of them as decimals.
+function formatDecade(mantissa, exponent, tiny) {
+    if (exponent >= 15 || exponent < -4 || (tiny && exponent < 0)) {
+        return (mantissa === 1 ? "" : mantissa + "\u00d7") + powerOfTen(exponent);
+    }
+    if (exponent < 0) return (mantissa * Math.pow(10, exponent)).toFixed(-exponent);
+    var suffix = ["", "k", "M", "B", "T"][Math.floor(exponent / 3)];
+    return mantissa * Math.pow(10, exponent % 3) + suffix;
 }
 
 // Format a tick value given the tick step: enough decimals to distinguish
@@ -122,6 +210,9 @@ function axisSuffix(step, axisMax) {
 function formatTick(value, step, axisMax) {
     if (axisMax === undefined) axisMax = Math.abs(value);
     if (Math.abs(value) < step * 1e-6) return "0";
+    // Beyond what the suffixes, or a few decimals, can show.
+    if (axisMax >= 1e15 || (step < 1e-5 && axisMax < 0.01)) return formatPower(value);
+    if (step < 1e-5) return String(parseFloat(value.toPrecision(10)));
     var sfx = axisSuffix(step, axisMax);
     var v = value / sfx.divisor;
     var d = decimalsFor(step / sfx.divisor);
@@ -136,25 +227,106 @@ function formatAnswer(value) {
     if (abs >= 99995) {
         // Round to 3 significant digits BEFORE picking the tier, so 999,999
         // becomes "1M", not "1000k".
-        var tiers = [[1e9, "B"], [1e6, "M"], [1e3, "k"]];
+        if (abs >= 9.995e14) return formatPower(parseFloat(value.toPrecision(3)));
+        var tiers = [[1e12, "T"], [1e9, "B"], [1e6, "M"], [1e3, "k"]];
         for (var i = 0; i < tiers.length; i++) {
             var v3 = parseFloat((value / tiers[i][0]).toPrecision(3));
             if (Math.abs(v3) >= 1 && Math.abs(v3) < 1000) return v3 + tiers[i][1];
         }
-        return parseFloat((value / 1e9).toPrecision(3)).toLocaleString() + "B";
     }
+    if (abs > 0 && abs < 1e-4) return formatPower(parseFloat(value.toPrecision(3)));
     if (value % 1 === 0) return value.toLocaleString();
     if (abs >= 1) return value.toFixed(1);
     return parseFloat(value.toPrecision(3)).toString();
 }
 
+// Labelled ticks for a linear axis: [{at, label}] with `at` in axis units.
+function linearTicks(xMin, xMax, maxTicks) {
+    var step = niceTickStep(xMax - xMin, maxTicks);
+    var axisMaxAbs = Math.max(Math.abs(xMin), Math.abs(xMax));
+    var ticks = [];
+    var first = Math.ceil(xMin / step);
+    for (var i = 0; (first + i) * step <= xMax + step * 1e-6; i++) {
+        ticks.push({at: (first + i) * step, label: formatTick((first + i) * step, step, axisMaxAbs)});
+    }
+    return ticks;
+}
+
+// Ticks for a log axis whose range is xMin..xMax in log10 units. `fits(ticks)`
+// says whether the labels have room. Returns {labelled: [{at, label}], minor:
+// [at, ...]}, `at` in log10 units:
+//   - decades (1, 10, 100, 1k) when at least three are in range, every 2nd or
+//     3rd... when they are too many;
+//   - else 1-2-5 steps (100, 200, 500, 1k) when at least three are in range;
+//   - else evenly spaced round values (200, 250, 300).
+// Minor marks are the unlabelled decades, or 2, 3 ... 9 within each decade.
+function logTicks(xMin, xMax, fits) {
+    var EPS = 1e-9;
+    var MAX_LABELS = 8;
+
+    function steps(mantissas, stride) {
+        var out = [];
+        for (var e = Math.floor(xMin / stride) * stride; e <= xMax + EPS; e += stride) {
+            for (var m = 0; m < mantissas.length; m++) {
+                var at = e + Math.log10(mantissas[m]);
+                if (at < xMin - EPS || at > xMax + EPS) continue;
+                out.push({at: at, label: formatDecade(mantissas[m], e, xMin < -4 - EPS)});
+            }
+        }
+        return out;
+    }
+    function ok(ticks) { return ticks.length >= 1 && ticks.length <= MAX_LABELS && fits(ticks); }
+
+    var labelled = null;
+    if (steps([1], 1).length >= 3) {
+        var strides = [1, 2, 3, 6, 9, 12, 15, 30, 60, 90, 150, 300];
+        for (var i = 0; i < strides.length; i++) {
+            labelled = steps([1], strides[i]);
+            if (ok(labelled)) break;
+        }
+    } else {
+        var sets = [[1, 2, 5], [1, 3]];
+        for (var i = 0; i < sets.length && !labelled; i++) {
+            var some = steps(sets[i], 1);
+            if (some.length >= 3 && ok(some)) labelled = some;
+        }
+        var lo = Math.pow(10, xMin), hi = Math.pow(10, xMax);
+        if (!labelled && lo > 0 && isFinite(hi)) {
+            for (var k = 7; k >= 1; k--) {
+                var even = [];
+                var linear = linearTicks(lo, hi, k);
+                for (var i = 0; i < linear.length; i++) {
+                    if (linear[i].at > 0) even.push({at: Math.log10(linear[i].at), label: linear[i].label});
+                }
+                if (even.length && (!labelled || even.length >= 2)) labelled = even;
+                if (labelled && ok(labelled)) break;
+            }
+        }
+        if (!labelled) labelled = steps([1], 1);
+    }
+
+    var minor = [];
+    var span = xMax - xMin;
+    if (span <= 60) {
+        var marks = steps(span <= 6 ? [1, 2, 3, 4, 5, 6, 7, 8, 9] : [1], 1);
+        for (var i = 0; i < marks.length; i++) minor.push(marks[i].at);
+    }
+    return {labelled: labelled, minor: minor};
+}
+
 // renderDistChart(svgId, estimates, unit, answer, drawAnswer, options)
+// Estimates are {mu, sigma, dist}. When they are lognormal the axis is
+// logarithmic, each curve is the bell of the logarithm, and the svg gets
+// data-axis="log" (else "linear"). Values that have no place on the axis are
+// left out.
 // options (all optional):
-//   xMin, xMax: explicit (already-padded) range override so the same renderer
+//   log: true/false overrides the axis kind taken from estimates[0].dist
+//   xMin, xMax: explicit (already-padded) range override, in the axis units
+//     computeRobustRange returns (log10 on a log axis), so the same renderer
 //     can be driven frame-by-frame for the reveal zoom animation. When omitted
 //     the robust range is derived from the estimates (and answer, when present).
 //   fontScale: multiplier for axis tick / unit label sizes (small screens)
-//   own: {mu, sigma} — highlight one estimate as "you"
+//   own: {mu, sigma, dist} — highlight one estimate as "you"
 //   fit: size the drawing to the SVG element's current client box instead of
 //     the fixed 800x320 viewBox (projector: fills whatever space it is given,
 //     with font sizes scaled to the rendered pixels).
@@ -163,10 +335,17 @@ function renderDistChart(svgId, estimates, unit, answer, drawAnswer, options) {
     if (answer === undefined) answer = null;
     options = options || {};
     var fontScale = options.fontScale || 1;
-    var own = options.own || null;
     var fit = !!options.fit;
     var svg = document.getElementById(svgId);
     if (!svg || estimates.length === 0) return;
+
+    var log = options.log !== undefined ? !!options.log : isLogChart(estimates);
+    svg.setAttribute("data-axis", log ? "log" : "linear");
+    // From here on everything horizontal is in axis units.
+    var bells = toBells(estimates, log);
+    var own = options.own ? toBell(options.own, log) : null;
+    var ansAt = toAxis(answer, log);
+    if (bells.length === 0) { svg.innerHTML = ""; return; }
 
     var W = 800, H = 320;
     if (fit) {
@@ -211,12 +390,12 @@ function renderDistChart(svgId, estimates, unit, answer, drawAnswer, options) {
     }
 
     var xMin, xMax;
-    if (options && options.xMin !== undefined && options.xMax !== undefined) {
+    if (isFinite(options.xMin) && isFinite(options.xMax) && options.xMax > options.xMin) {
         // Explicit (already-padded) range override for frame-by-frame drawing.
         xMin = options.xMin;
         xMax = options.xMax;
     } else {
-        var robust = computeRobustRange(estimates, answer);
+        var robust = computeRobustRange(estimates, answer, log);
         xMin = robust.xMin;
         xMax = robust.xMax;
     }
@@ -230,20 +409,20 @@ function renderDistChart(svgId, estimates, unit, answer, drawAnswer, options) {
     var indivCurves = [];
     var mixture = new Array(N).fill(0);
     var indivPeak = 0;
-    for (var e = 0; e < estimates.length; e++) {
-        var dSigma = Math.max(estimates[e].sigma, minDisplaySigma);
+    for (var e = 0; e < bells.length; e++) {
+        var dSigma = Math.max(bells[e].sigma, minDisplaySigma);
         var curve = [];
         for (var i = 0; i < N; i++) {
             // True pdf shape (the common 1/sqrt(2*pi) factor cancels in the
             // global rescale below): narrow guesses are genuinely taller.
-            var y = bell(xs[i], estimates[e].mu, dSigma) / dSigma;
+            var y = bell(xs[i], bells[e].mu, dSigma) / dSigma;
             curve.push(y);
             mixture[i] += y;
             if (y > indivPeak) indivPeak = y;
         }
         indivCurves.push(curve);
     }
-    for (var i = 0; i < N; i++) mixture[i] /= estimates.length;
+    for (var i = 0; i < N; i++) mixture[i] /= bells.length;
 
     // One common scale, anchored so the aggregate peaks at 92% of the plot
     // height. Individual curves share that scale (true relative heights);
@@ -311,7 +490,7 @@ function renderDistChart(svgId, estimates, unit, answer, drawAnswer, options) {
     line.setAttribute("stroke-width", aggStroke);
     svg.appendChild(line);
 
-    if (own && isFinite(own.mu) && isFinite(own.sigma)) {
+    if (own) {
         var ownSigma = Math.max(own.sigma, minDisplaySigma);
         var ownYs = [];
         for (var i = 0; i < N; i++) ownYs.push(bell(xs[i], own.mu, ownSigma) / ownSigma);
@@ -328,8 +507,21 @@ function renderDistChart(svgId, estimates, unit, answer, drawAnswer, options) {
         var ownX = sx(own.mu);
         if (ownX >= pad.left && ownX <= W - pad.right) {
             var ownLabel = document.createElementNS(ns, "text");
-            ownLabel.setAttribute("x", ownX);
-            ownLabel.setAttribute("y", Math.max(tickFont, sy(Math.min(1, ownPeakY * indivScale)) - 8));
+            // Close to the answer line, step aside from it and stay below its
+            // label; near an edge, stay inside the drawing.
+            var ansX = ansAt !== null && drawAnswer ? sx(ansAt) : null;
+            var ownHalfW = youFont * 0.95;
+            var ownLx = ownX;
+            var ownTop = tickFont;
+            if (ansX !== null) {
+                ownTop = pad.top + youFont;
+                if (Math.abs(ownX - ansX) < ownHalfW + 8) {
+                    ownLx = ownX < ansX ? ansX - ownHalfW - 8 : ansX + ownHalfW + 8;
+                }
+            }
+            ownLx = Math.max(ownHalfW, Math.min(W - ownHalfW, ownLx));
+            ownLabel.setAttribute("x", ownLx);
+            ownLabel.setAttribute("y", Math.max(ownTop, sy(Math.min(1, ownPeakY * indivScale)) - 8));
             ownLabel.setAttribute("text-anchor", "middle");
             ownLabel.setAttribute("fill", "#7c3aed");
             ownLabel.setAttribute("font-size", youFont);
@@ -349,44 +541,68 @@ function renderDistChart(svgId, estimates, unit, answer, drawAnswer, options) {
     axis.setAttribute("stroke-width", fit ? 2 : 1);
     svg.appendChild(axis);
 
-    // As many ticks as comfortably fit: estimate label width with a coarse
-    // step first, then refine. Clamped to [3, 7].
-    var step = niceTickStep(xMax - xMin, 5);
-    var axisMaxAbs = Math.max(Math.abs(xMin), Math.abs(xMax));
-    var sampleLabel = formatTick(Math.abs(xMin) > Math.abs(xMax) ? xMin : xMax, step, axisMaxAbs);
-    var approxLabelW = (sampleLabel.length + 1) * tickFont * 0.62;
-    var maxTicks = Math.max(3, Math.min(7, Math.floor(plotW / (approxLabelW * 1.7))));
-    step = niceTickStep(xMax - xMin, maxTicks);
+    function labelW(text) { return text.length * tickFont * 0.62; }
 
-    var tickStart = Math.ceil(xMin / step) * step;
-    var lastTv = tickStart;
-    for (var tv = tickStart; tv <= xMax + step * 1e-6; tv += step) lastTv = tv;
-    for (var tv = tickStart; tv <= xMax + step * 1e-6; tv += step) {
-        var tx = sx(tv);
+    var ticks, minorTicks = [];
+    if (log) {
+        // Ticks are not evenly spaced here, so test each neighbouring pair.
+        var logAxis = logTicks(xMin, xMax, function (candidates) {
+            for (var i = 1; i < candidates.length; i++) {
+                var room = sx(candidates[i].at) - sx(candidates[i - 1].at);
+                var need = (labelW(candidates[i].label) + labelW(candidates[i - 1].label)) / 2;
+                if (room < need + tickFont) return false;
+            }
+            return true;
+        });
+        ticks = logAxis.labelled;
+        minorTicks = logAxis.minor;
+    } else {
+        // As many ticks as comfortably fit: estimate label width with a coarse
+        // step first, then refine. Clamped to [3, 7].
+        var step = niceTickStep(xMax - xMin, 5);
+        var axisMaxAbs = Math.max(Math.abs(xMin), Math.abs(xMax));
+        var sampleLabel = formatTick(Math.abs(xMin) > Math.abs(xMax) ? xMin : xMax, step, axisMaxAbs);
+        var approxLabelW = (sampleLabel.length + 1) * tickFont * 0.62;
+        var maxTicks = Math.max(3, Math.min(7, Math.floor(plotW / (approxLabelW * 1.7))));
+        ticks = linearTicks(xMin, xMax, maxTicks);
+    }
+
+    function drawTickMark(tx, length) {
         var tick = document.createElementNS(ns, "line");
         tick.setAttribute("x1", tx);
         tick.setAttribute("y1", sy(0));
         tick.setAttribute("x2", tx);
-        tick.setAttribute("y2", sy(0) + (fit ? 8 : 6));
+        tick.setAttribute("y2", sy(0) + length);
         tick.setAttribute("stroke", "#94a3b8");
         tick.setAttribute("stroke-width", fit ? 2 : 1);
         svg.appendChild(tick);
+    }
+    for (var t = 0; t < minorTicks.length; t++) drawTickMark(sx(minorTicks[t]), fit ? 5 : 4);
+
+    for (var t = 0; t < ticks.length; t++) {
+        var tx = sx(ticks[t].at);
+        drawTickMark(tx, fit ? (log ? 11 : 8) : (log ? 8 : 6));
 
         var label = document.createElementNS(ns, "text");
+        label.setAttribute("data-role", "tick");
         label.setAttribute("x", tx);
         label.setAttribute("y", sy(0) + (fit ? tickFont * 1.5 : 24));
         label.setAttribute("text-anchor", "middle");
         label.setAttribute("fill", "#475569");
         label.setAttribute("font-size", tickFont);
         label.setAttribute("font-family", "'JetBrains Mono', monospace");
-        var labelText = formatTick(tv, step, axisMaxAbs);
-        if (fit && unit && tv === lastTv) {
+        var labelText = ticks[t].label;
+        if (fit && unit && t === ticks.length - 1) {
             // Append the unit to the last tick ("15k countries") when the
-            // merged label still fits inside the drawing; otherwise keep the
+            // merged label still fits inside the drawing, with the number (not
+            // the whole label) centred on its tick; otherwise keep the
             // tick plain and give the unit its own right-aligned label above
             // the axis end so nothing is clipped at the window edge.
             var merged = labelText + "\u2009" + unit;
-            if (tx + merged.length * tickFont * 0.31 <= W - 4) {
+            var numberLeft = tx - labelText.length * tickFont * 0.3;
+            if (numberLeft + labelW(merged) <= W - 4) {
+                label.setAttribute("x", numberLeft);
+                label.setAttribute("text-anchor", "start");
                 labelText = merged;
             } else {
                 var unitLabel = document.createElementNS(ns, "text");
@@ -416,8 +632,8 @@ function renderDistChart(svgId, estimates, unit, answer, drawAnswer, options) {
         svg.appendChild(halo(unitLabel));
     }
 
-    if (answer !== null && drawAnswer) {
-        var ax = sx(answer);
+    if (ansAt !== null && drawAnswer) {
+        var ax = sx(ansAt);
 
         if (ax < pad.left - 2 || ax > W - pad.right + 2) {
             // The answer is outside the current view (reveal zoom-out still
@@ -449,6 +665,7 @@ function renderDistChart(svgId, estimates, unit, answer, drawAnswer, options) {
         }
 
         var ansLine = document.createElementNS(ns, "line");
+        ansLine.setAttribute("data-role", "answer");
         ansLine.setAttribute("x1", ax);
         ansLine.setAttribute("y1", pad.top);
         ansLine.setAttribute("x2", ax);
@@ -488,9 +705,14 @@ if (typeof module !== "undefined" && module.exports) {
     module.exports = {
         renderDistChart: renderDistChart,
         computeRobustRange: computeRobustRange,
+        isLogChart: isLogChart,
+        toAxis: toAxis,
+        linearTicks: linearTicks,
+        logTicks: logTicks,
         niceTickStep: niceTickStep,
         decimalsFor: decimalsFor,
         formatTick: formatTick,
+        formatDecade: formatDecade,
         formatAnswer: formatAnswer,
     };
 }

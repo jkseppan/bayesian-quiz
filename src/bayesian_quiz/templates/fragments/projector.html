@@ -297,7 +297,7 @@
 {% elif game.phase.value == "question_intro" %}
 <!-- Question intro: context shown before timer starts -->
 <div class="flex-1 flex flex-col items-center justify-center p-[4vmin] bg-gradient-to-br from-indigo-50 via-purple-50 to-cyan-50 text-slate-900">
-    <span class="text-slate-500 text-[2.4vmin] mb-[2vmin]">Question {{ game.current_question_index + 1 }} of {{ game.questions | length }}</span>
+    <span class="text-slate-500 text-[2.4vmin] mb-[2vmin]">{{ game.question_label() }}{% if not game.current_question.practice %} of {{ game.questions | rejectattr("practice") | list | length }}{% endif %}</span>
     <div class="bg-white rounded-2xl shadow-md border border-indigo-100 px-[5vmin] py-[4vmin] max-w-[80vw]">
         <p class="text-[3.6vmin] leading-relaxed text-center">{{ game.current_question.intro | mini_markup }}</p>
     </div>
@@ -307,7 +307,7 @@
 <!-- Question: Show question with countdown -->
 <div class="flex-1 flex flex-col px-[3vmin] py-[2.5vmin]">
     <div class="flex items-center justify-between shrink-0 text-[2.6vmin] text-slate-600">
-        <span>Question {{ game.current_question_index + 1 }} of {{ game.questions | length }}</span>
+        <span>{{ game.question_label() }}{% if not game.current_question.practice %} of {{ game.questions | rejectattr("practice") | list | length }}{% endif %}</span>
         {% if game.current_question.unit %}
         <span>answers in <span class="font-mono text-slate-600">{{ game.current_question.unit }}</span></span>
         {% endif %}
@@ -383,16 +383,15 @@
     </div>
     <script>
     (function() {
-        var estimates = [{% for e in estimates %}{"mu":{{ e.mu | tojson }},"sigma":{{ e.sigma | tojson }}}{% if not loop.last %},{% endif %}{% endfor %}];
+        var estimates = [{% for e in estimates %}{"mu":{{ e.mu | tojson }},"sigma":{{ e.sigma | tojson }},"dist":{{ e.dist | tojson }}}{% if not loop.last %},{% endif %}{% endfor %}];
         var unit = {{ game.current_question.unit | tojson }};
-        var answer = {{ game.current_question.answer | tojson }};
         // Cancel any leftover reveal-zoom loop from a prior fragment swap.
         if (window.__distZoomRaf) { cancelAnimationFrame(window.__distZoomRaf); window.__distZoomRaf = null; }
         if (window.__distZoomTimer) { clearTimeout(window.__distZoomTimer); window.__distZoomTimer = null; }
-        // Robust crowd view (answer hidden here, so it is not unioned into range).
+        // Robust crowd view. The answer is not on this page: anyone can read its source.
         var r = computeRobustRange(estimates, null);
         function draw() {
-            renderDistChart("dist-chart", estimates, unit, answer, false, {xMin: r.xMin, xMax: r.xMax, fit: true});
+            renderDistChart("dist-chart", estimates, unit, null, false, {xMin: r.xMin, xMax: r.xMax, fit: true});
         }
         function go() {
             draw();
@@ -421,6 +420,9 @@
     {% endif %}
 
     <div class="shrink-0 text-center max-w-[75vw] relative pt-[1.5vmin]">
+        {% if game.current_question.practice %}
+        <p data-testid="practice-note" class="text-[2.7vmin] leading-snug font-semibold text-amber-700">Practice round: no points on the board</p>
+        {% endif %}
         <p class="text-[2.7vmin] leading-snug invisible" aria-hidden="true">{{ game.current_question.fun_fact | mini_markup }}</p>
     </div>
 </div>
@@ -441,7 +443,7 @@
     </div>
     <script>
     (function() {
-        var estimates = [{% for e in estimates %}{"mu":{{ e.mu | tojson }},"sigma":{{ e.sigma | tojson }}}{% if not loop.last %},{% endif %}{% endfor %}];
+        var estimates = [{% for e in estimates %}{"mu":{{ e.mu | tojson }},"sigma":{{ e.sigma | tojson }},"dist":{{ e.dist | tojson }}}{% if not loop.last %},{% endif %}{% endfor %}];
         var unit = {{ game.current_question.unit | tojson }};
         var answer = {{ game.current_question.answer | tojson }};
 
@@ -456,11 +458,15 @@
         var fin = computeRobustRange(estimates, answer);
         var s0 = crowd.xMin, s1 = crowd.xMax;
         var f0 = fin.xMin, f1 = fin.xMax;
+        // Ranges are in axis units (log10 of the value on a log axis), and the
+        // renderer takes them back in the same units, so the zoom below works
+        // for both kinds of axis. The answer needs converting to compare.
+        var answerAt = toAxis(answer, isLogChart(estimates));
 
         // When the answer sits outside the crowd view, linger on the crowd
         // first (an edge chevron points toward the answer), then zoom out to
         // bring it into frame. Near answers just settle quickly.
-        var far = answer < s0 || answer > s1;
+        var far = answerAt !== null && (answerAt < s0 || answerAt > s1);
         var hold = far ? 1100 : 100;
         var duration = far ? 2400 : 900;
 
@@ -476,9 +482,16 @@
 
         function easeInOut(t) { return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
 
+        // Draw a range, and remember it so a resize can redraw the same view.
+        var view = null;
+        function show(xMin, xMax) {
+            view = {xMin: xMin, xMax: xMax};
+            renderDistChart("reveal-chart", estimates, unit, answer, true, {xMin: xMin, xMax: xMax, fit: true, hideAnswerLabel: true});
+        }
+
         function go() {
             // Answer line (or off-screen chevron) visible throughout as the zoom target.
-            renderDistChart("reveal-chart", estimates, unit, answer, true, {xMin: s0, xMax: s1, fit: true, hideAnswerLabel: true});
+            show(s0, s1);
 
             var delay = 400 + hold, t0 = null, done = false;  // 400ms waits out the view-transition cross-fade
             function finish() {
@@ -489,7 +502,7 @@
                 window.__distZoomRaf = null;
                 if (window.__distZoomTimer) clearTimeout(window.__distZoomTimer);
                 window.__distZoomTimer = null;
-                renderDistChart("reveal-chart", estimates, unit, answer, true, {xMin: f0, xMax: f1, fit: true, hideAnswerLabel: true});
+                show(f0, f1);
             }
             function frame(now) {
                 if (done) return;
@@ -503,7 +516,7 @@
                 if (t >= 1) { finish(); return; }
                 var r = rangeAt(easeInOut(t));
                 try {
-                    renderDistChart("reveal-chart", estimates, unit, answer, true, {xMin: r.xMin, xMax: r.xMax, fit: true, hideAnswerLabel: true});
+                    show(r.xMin, r.xMax);
                 } catch (err) { /* finish() still lands the final frame */ }
             }
             window.__distZoomRaf = requestAnimationFrame(frame);
@@ -512,16 +525,14 @@
             // ends with the answer on screen.
             window.__distZoomTimer = setTimeout(finish, delay + duration + 600);
 
-            // After the zoom settles, redraw at the final range when the svg's
-            // box changes (late Tailwind CSS, fonts, fullscreen). While the
-            // animation runs, each frame re-measures anyway.
+            // Redraw the current view when the svg's box changes (late Tailwind
+            // CSS, fonts, fullscreen): while holding on the crowd, during the
+            // zoom and after it has settled.
             if (window.__distRO) window.__distRO.disconnect();
             var el = document.getElementById("reveal-chart");
             if (el && typeof ResizeObserver !== "undefined") {
                 window.__distRO = new ResizeObserver(function() {
-                    if (!window.__distZoomRaf) {
-                        renderDistChart("reveal-chart", estimates, unit, answer, true, {xMin: f0, xMax: f1, fit: true, hideAnswerLabel: true});
-                    }
+                    show(view.xMin, view.xMax);
                 });
                 window.__distRO.observe(el);
             }
@@ -539,17 +550,24 @@
     </div>
     {% endif %}
 
-    <p class="shrink-0 text-[2.7vmin] text-slate-700 max-w-[75vw] text-center leading-snug pt-[1.5vmin]">
-        {{ game.current_question.fun_fact | mini_markup }}
-    </p>
+    <div class="shrink-0 text-center max-w-[75vw] pt-[1.5vmin]">
+        {% if game.current_question.practice %}
+        <p data-testid="practice-note" class="text-[2.7vmin] leading-snug font-semibold text-amber-700">Practice round: no points on the board</p>
+        {% endif %}
+        <p class="text-[2.7vmin] leading-snug text-slate-700">{{ game.current_question.fun_fact | mini_markup }}</p>
+    </div>
 </div>
 
 {% elif game.phase.value == "question_scores" %}
 <!-- Question scores: top 5 -->
 <div class="flex-1 flex flex-col items-center justify-center px-[4vmin] py-[3vmin]">
-    <h2 class="text-[4.8vmin] font-bold mb-[3vmin]">Question {{ game.current_question_index + 1 }} Scores</h2>
+    <h2 class="text-[4.8vmin] font-bold mb-[3vmin]">{{ game.question_label() }} Scores</h2>
+    {% if game.current_question.practice %}
+    <p data-testid="practice-note" class="text-[2.7vmin] font-semibold text-amber-700 -mt-[1.5vmin] mb-[3vmin]">Practice round: no points on the board</p>
+    {% endif %}
 
     {% set results = game.get_question_results() %}
+    {% set lognormal = game.current_question.distribution == "lognormal" %}
     {% if results %}
     <div class="w-[85vw] max-w-[1400px]">
         <table class="w-full text-left table-fixed">
@@ -565,8 +583,13 @@
                 <tr class="text-slate-500 text-[2.2vmin] border-b-2 border-slate-200">
                     <th class="py-[1vmin]">#</th>
                     <th class="py-[1vmin]">Player</th>
+                    {% if lognormal %}
+                    <th class="py-[1vmin] text-right">Guess</th>
+                    <th class="py-[1vmin] font-mono text-right text-[3vmin] leading-none">&times;&divide;</th>
+                    {% else %}
                     <th class="py-[1vmin] font-mono text-right">&mu;</th>
                     <th class="py-[1vmin] font-mono text-right">&sigma;</th>
+                    {% endif %}
                     <th class="py-[1vmin] font-mono text-right">CRPS</th>
                     <th class="py-[1vmin] font-mono text-right">Points</th>
                 </tr>
@@ -576,9 +599,9 @@
                 <tr class="border-b border-slate-100">
                     <td class="py-[1.6vmin] text-slate-500 font-bold text-[2.8vmin]">{{ loop.index }}</td>
                     <td class="py-[1.6vmin] font-semibold text-[2.8vmin] truncate pr-[2vmin]">{{ r.nickname }}</td>
-                    <td class="py-[1.6vmin] font-mono text-right text-[2.6vmin]">{{ r.mu | fmt_compact }}</td>
-                    <td class="py-[1.6vmin] font-mono text-right text-[2.6vmin]">{{ r.sigma | fmt_compact }}</td>
-                    <td class="py-[1.6vmin] font-mono text-right text-[2.6vmin] text-slate-500">{{ "%.2f" | format(r.crps) }}</td>
+                    <td class="py-[1.6vmin] font-mono text-right text-[2.6vmin]">{{ (r | fmt_estimate).split(" \u00d7\u00f7 ")[0] if lognormal else r.mu | fmt_compact }}</td>
+                    <td class="py-[1.6vmin] font-mono text-right text-[2.6vmin]">{{ (r | fmt_estimate).split(" \u00d7\u00f7 ")[1] if lognormal else r.sigma | fmt_compact }}</td>
+                    <td class="py-[1.6vmin] font-mono text-right text-[2.6vmin] text-slate-500">{{ "%.2f" | format(r.crps) if 0.1 <= r.crps < 1000 else r.crps | fmt_compact }}</td>
                     <td class="py-[1.6vmin] font-mono text-right text-[3.2vmin] font-bold text-indigo-600">{{ "%.1f" | format(r.points) }}</td>
                 </tr>
                 {% endfor %}

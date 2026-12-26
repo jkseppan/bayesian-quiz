@@ -10,7 +10,7 @@
     </div>
     <div class="bg-slate-800 rounded-xl p-4">
         <p class="text-slate-400 text-sm">Question</p>
-        <p class="text-xl font-mono font-semibold">{{ game.current_question_index + 1 }} / {{ game.questions | length }}</p>
+        <p class="text-xl font-mono font-semibold">{% if game.current_question and game.current_question.practice %}Practice{% else %}{{ game.question_label() | replace("Question ", "") }} / {{ game.questions | rejectattr("practice") | list | length }}{% endif %}</p>
     </div>
 </div>
 
@@ -43,11 +43,14 @@
 
     {% elif game.phase.value == "reveal_answer" %}
     <h2 class="text-lg font-semibold mb-2">Answer Revealed</h2>
-    <p class="font-mono text-2xl text-emerald-400">{{ game.current_question.answer | fmt_number }} {{ game.current_question.unit }}</p>
+    <p class="font-mono text-2xl text-emerald-400">{{ game.current_question.answer | fmt_answer }} {{ game.current_question.unit }}</p>
     <p class="text-slate-400 text-sm mt-2">{{ game.current_question.fun_fact | mini_markup }}</p>
 
     {% elif game.phase.value == "question_scores" %}
-    <h2 class="text-lg font-semibold mb-4">Question Scores</h2>
+    <h2 class="text-lg font-semibold mb-4">{{ game.question_label() }} Scores</h2>
+    {% if game.current_question.practice %}
+    <p class="text-amber-400 text-sm mb-4">Practice round: these points do not count.</p>
+    {% endif %}
     {% set results = game.get_question_results() %}
     {% if results %}
     <div class="space-y-1">
@@ -55,7 +58,7 @@
         <div class="flex items-center gap-2 text-sm">
             <span class="text-slate-500 w-5">{{ loop.index }}.</span>
             <span class="flex-1 truncate">{{ r.nickname }}</span>
-            <span class="font-mono text-slate-400">{{ "%.1f" | format(r.mu) }}&plusmn;{{ "%.1f" | format(r.sigma) }}</span>
+            <span class="font-mono text-slate-400">{{ r | fmt_estimate }}</span>
             <span class="font-mono text-indigo-400 w-12 text-right">{{ "%.1f" | format(r.points) }}</span>
         </div>
         {% endfor %}
@@ -111,9 +114,9 @@
         Reveal Answer
     {% elif game.phase.value == "reveal_answer" %}
         Show Question Scores
-    {% elif game.phase.value == "question_scores" %}
+    {% elif game.phase.value == "question_scores" and not game.current_question.practice %}
         Show Leaderboard
-    {% elif game.phase.value == "leaderboard" %}
+    {% elif game.phase.value in ("question_scores", "leaderboard") %}
         {% if game.current_question_index < game.questions | length - 1 %}
             Next Question
         {% else %}

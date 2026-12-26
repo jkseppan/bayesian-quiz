@@ -211,141 +211,80 @@
 
 {% elif game.phase.value == "question_intro" %}
 <!-- Question intro -->
+{% set q = game.current_question %}
 <div class="text-center mt-8">
-    <p class="text-sm text-slate-500 mb-2">{{ participant.nickname }}</p>
-    <span class="text-sm text-slate-500">Question {{ game.current_question_index + 1 }}</span>
+    <p class="aq-muted text-sm mb-2">{{ participant.nickname }}</p>
+    <span class="aq-muted text-sm font-semibold">{{ game.question_label() }}</span>
     <h2 class="text-xl font-semibold mt-4">Get ready...</h2>
-    {% if game.current_question.intro %}
-    <p class="text-lg leading-relaxed mt-4 text-left">{{ game.current_question.intro | mini_markup }}</p>
+    {% if q.intro %}
+    <p class="text-lg leading-relaxed mt-4 text-left">{{ q.intro | mini_markup }}</p>
+    {% endif %}
+    {% if q.practice %}
+    <p class="aq-coach aq-coach-intro" data-testid="coaching"><strong>Practice round: it does not count.</strong> You give a best guess and how unsure you are. Unsure? Go wider. Sure? Go narrower. A narrow answer scores more when it is right, and much less when it is wrong.</p>
     {% endif %}
 </div>
 
 {% elif game.phase.value == "question_active" %}
 <!-- Question input -->
+{% set q = game.current_question %}
+{% set lognormal = q.distribution == "lognormal" %}
 {% set already_answered = game.current_question_index in participant.estimates %}
-<div class="mt-4">
-    <div class="text-center mb-6">
-        <p class="text-sm text-slate-500 mb-1">{{ participant.nickname }}</p>
-        <span class="text-sm text-slate-500">Question {{ game.current_question_index + 1 }}</span>
-        <div id="participant-countdown" class="text-3xl font-mono font-bold text-indigo-600 mt-2" data-deadline="{{ game.question_deadline or 0 }}" data-server-now="{{ server_now() }}">
-        </div>
-        <h2 class="text-xl font-semibold mt-2">{{ game.current_question.text | mini_markup }}</h2>
+{% set est = participant.estimates[game.current_question_index] if already_answered else none %}
+<div class="aq">
+    <div class="aq-head">
+        <p class="aq-muted aq-who"><strong>{{ game.question_label() }}</strong> &middot; {{ participant.nickname }}</p>
+        <div id="participant-countdown" class="aq-timer" data-deadline="{{ game.question_deadline or 0 }}" data-server-now="{{ server_now() }}"></div>
     </div>
-
-    {% set est = participant.estimates[game.current_question_index] if already_answered else none %}
-    {% if already_answered %}
-    <p class="text-center text-sm text-emerald-600 mb-3">You can still change your answer; edits are auto-submitted when the timer ends.</p>
+    <h2 class="aq-question">{{ q.text | mini_markup }}</h2>
+    {% if q.practice %}
+    <p class="aq-coach" data-testid="coaching"><strong>Practice round: it does not count.</strong> Unsure? Go wider. Sure? Go narrower. A narrow answer scores more when it is right, and much less when it is wrong.</p>
     {% endif %}
-    <form id="estimate-form" hx-post="/api/estimate?{{ slug }}" hx-swap="innerHTML" hx-target="#main-content" class="card border rounded-2xl p-6 space-y-6">
-        <div>
-            <label class="block text-sm font-medium mb-2">Your estimate (&mu;)</label>
-            <input
-                type="number"
-                name="mu"
-                step="any"
-                value="{{ "%g" | format(est.mu) if est else "" }}"
-                class="input-field w-full px-4 py-3 rounded-xl border text-lg font-mono"
-                placeholder="0"
-                required
-            >
+
+    <form id="estimate-form" class="aq-form" data-dist="{{ "lognormal" if lognormal else "normal" }}" data-unit="{{ q.unit }}" data-answered="{{ "true" if already_answered else "false" }}" hx-post="/api/estimate?{{ slug }}" hx-swap="innerHTML" hx-target="#main-content" hx-disabled-elt="find #submit-btn" novalidate autocomplete="off">
+        <div class="aq-fields">
+            <label for="estimate-mu" class="aq-label">Your best guess{% if not lognormal %} <span class="aq-greek" aria-hidden="true">&mu;</span>{% endif %}{% if q.unit %} <span class="aq-unit">in {{ q.unit }}</span>{% endif %}</label>
+            <span></span>
+            <label for="estimate-sigma" class="aq-label">{{ "Times or divide by" if lognormal else "Give or take" }}{% if not lognormal %} <span class="aq-greek" aria-hidden="true">&sigma;</span>{% endif %}</label>
+            <input id="estimate-mu" class="aq-input" type="text" inputmode="decimal" name="mu" value="{{ est.mu | fmt_input if est else "" }}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="next" aria-describedby="answer-range estimate-error">
+            <span class="aq-glyph" aria-hidden="true">{{ "&times;&divide;" | safe if lognormal else "&plusmn;" | safe }}</span>
+            <input id="estimate-sigma" class="aq-input" type="text" inputmode="decimal" name="sigma" value="{{ est.sigma | fmt_input if est else "" }}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" aria-describedby="answer-range estimate-error">
         </div>
 
-        <div>
-            <label class="block text-sm font-medium mb-2">Uncertainty (&sigma;)</label>
-            <input
-                type="number"
-                name="sigma"
-                inputmode="decimal"
-                step="any"
-                min="0.1"
-                value="{{ "%g" | format(est.sigma) if est else "" }}"
-                class="input-field w-full px-4 py-3 rounded-xl border text-lg font-mono"
-                placeholder="1"
-                required
-            >
+        <div class="aq-tools">
+            {% if not lognormal %}
+            <button type="button" class="aq-tool aq-sign" data-testid="sign-toggle" data-keep-focus aria-label="Switch between plus and minus">+/&minus;</button>
+            {% endif %}
+            <button type="button" class="aq-tool aq-step" data-testid="sigma-narrower" data-keep-focus aria-label="Narrower: more sure">
+                <svg viewBox="0 0 24 12" width="24" height="12" aria-hidden="true"><path d="M1 6h8M6 3l3 3-3 3M23 6h-8M18 3l-3 3 3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <span>narrower</span>
+            </button>
+            {% if lognormal %}
+            {% for factor in ["2", "3", "10"] %}
+            <button type="button" class="aq-tool aq-chip" data-testid="factor-chip" data-value="{{ factor }}" data-keep-focus aria-pressed="false" aria-label="Times or divide by {{ factor }}">&times;&divide;{{ factor }}</button>
+            {% endfor %}
+            {% endif %}
+            <button type="button" class="aq-tool aq-step" data-testid="sigma-wider" data-keep-focus aria-label="Wider: less sure">
+                <svg viewBox="0 0 24 12" width="24" height="12" aria-hidden="true"><path d="M9 6H1M4 3L1 6l3 3M15 6h8M20 3l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <span>wider</span>
+            </button>
         </div>
+
+        <svg id="answer-preview" data-state="empty" role="img" aria-label="Your curve"></svg>
+        <p id="answer-range" aria-live="polite"></p>
+        <p id="estimate-error" role="alert"></p>
 
         <button
             id="submit-btn"
             type="submit"
-            hx-disabled-elt="this"
+            class="aq-submit"
             data-label="{{ "Update Estimate" if already_answered else "Submit Estimate" }}"
+            data-state="{{ "saved" if already_answered else "idle" }}"
             {% if already_answered %}disabled{% endif %}
-            class="w-full py-3 px-6 bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-400 disabled:hover:bg-slate-400 text-white font-semibold rounded-xl transition-colors"
-        >
-            {{ "&#9989; Saved" | safe if already_answered else "Submit Estimate" }}
-        </button>
+        >{{ "&#10003; Saved" | safe if already_answered else "Submit Estimate" }}</button>
     </form>
-    {% if not already_answered %}
-    <p class="text-center text-xs text-slate-400 mt-3">You can change your answer until the timer ends, when your latest edits are auto-submitted.</p>
-    {% endif %}
+    <p class="aq-muted aq-foot">{% if already_answered %}You can still change your answer; edits are auto-submitted when the timer ends.{% else %}You can change your answer until the timer ends, when your latest edits are auto-submitted.{% endif %}</p>
 </div>
-<script>
-(function() {
-    var el = document.getElementById('participant-countdown');
-    if (!el) return;
-    var deadline = parseFloat(el.dataset.deadline);
-    var serverNow = parseFloat(el.dataset.serverNow);
-    // Correct for client clock skew: measure remaining time against the server's
-    // clock at render, then tick against the local clock from here on.
-    var remainingAtRenderMs = (deadline - serverNow) * 1000;
-    var endLocal = Date.now() + remainingAtRenderMs;
-    var btn = document.getElementById('submit-btn');
-    var form = document.getElementById('estimate-form');
-    if (form && btn) {
-        form.addEventListener('input', function() {
-            btn.disabled = false;
-            btn.textContent = btn.dataset.label;
-        });
-        form.addEventListener('htmx:beforeRequest', function() {
-            btn.textContent = 'Saving…';
-        });
-        // If the server rejects the submit (e.g. "Time expired" after clock
-        // skew), htmx won't swap the 4xx body in — surface it so the answer
-        // isn't silently lost.
-        form.addEventListener('htmx:afterRequest', function(evt) {
-            var xhr = evt.detail && evt.detail.xhr;
-            if (!xhr || xhr.status < 400 || xhr.status >= 500) return;
-            var msg = '';
-            try {
-                var tmp = document.createElement('div');
-                tmp.innerHTML = xhr.responseText || '';
-                msg = (tmp.textContent || '').trim();
-            } catch (e) { msg = ''; }
-            if (!msg) msg = "Couldn't save your answer";
-            btn.disabled = true;
-            btn.textContent = msg;
-            btn.classList.replace('bg-indigo-600', 'bg-slate-400');
-            btn.classList.replace('hover:bg-indigo-700', 'hover:bg-slate-400');
-        });
-    }
-    var expired = false;
-    function tick() {
-        var seconds = Math.max(0, Math.ceil((endLocal - Date.now()) / 1000));
-        el.textContent = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
-        el.className = seconds <= 10
-            ? 'text-3xl font-mono font-bold text-red-600 mt-2'
-            : 'text-3xl font-mono font-bold text-indigo-600 mt-2';
-        if (seconds <= 0 && !expired) {
-            expired = true;
-            var form = document.getElementById('estimate-form');
-            var muInput = form && form.querySelector('input[name="mu"]');
-            if (form && muInput && muInput.value !== '') {
-                var sigmaInput = form.querySelector('input[name="sigma"]');
-                if (!sigmaInput.value) sigmaInput.value = '1';
-                htmx.ajax('POST', form.getAttribute('hx-post'), {source: form, target: '#main-content', swap: 'innerHTML'});
-            } else if (btn) {
-                btn.disabled = true;
-                btn.textContent = 'Time\u2019s up';
-                btn.classList.replace('bg-indigo-600', 'bg-slate-400');
-                btn.classList.replace('hover:bg-indigo-700', 'hover:bg-slate-400');
-            }
-        }
-        if (seconds > 0) requestAnimationFrame(tick);
-    }
-    tick();
-})();
-</script>
+<script>window.AnswerInput && window.AnswerInput.init();</script>
 
 {% elif game.phase.value == "show_distribution" %}
 <!-- Aggregate distribution, correct answer still hidden -->
@@ -362,9 +301,9 @@
     </div>
     <script>
     (function() {
-        var estimates = [{% for e in estimates %}{"mu":{{ e.mu | tojson }},"sigma":{{ e.sigma | tojson }}}{% if not loop.last %},{% endif %}{% endfor %}];
+        var estimates = [{% for e in estimates %}{"mu":{{ e.mu | tojson }},"sigma":{{ e.sigma | tojson }},"dist":{{ e.dist | tojson }}}{% if not loop.last %},{% endif %}{% endfor %}];
         var unit = {{ game.current_question.unit | tojson }};
-        var own = {% if own %}{"mu":{{ own.mu | tojson }},"sigma":{{ own.sigma | tojson }}}{% else %}null{% endif %};
+        var own = {% if own %}{"mu":{{ own.mu | tojson }},"sigma":{{ own.sigma | tojson }},"dist":{{ own.dist | tojson }}}{% else %}null{% endif %};
         // answer deliberately omitted — it must not reach phones before the reveal
         renderDistChart("participant-dist-chart", estimates, unit, null, false, {fontScale: 1.8, own: own});
     })();
@@ -385,41 +324,67 @@
 <div class="text-center mt-8">
     <p class="text-sm text-slate-500 mb-2">{{ participant.nickname }}</p>
     <h2 class="text-xl font-semibold mb-4">{{ game.current_question.text | mini_markup }}</h2>
+    {% if game.current_question.practice %}
+    <p data-testid="practice-note" class="text-sm font-semibold text-amber-600 mb-4">Practice round: no points on the board</p>
+    {% endif %}
 
     <div class="card border rounded-2xl p-6 mb-4">
         <p class="text-sm text-slate-500 mb-2">Correct answer</p>
         <p class="text-4xl font-mono font-bold text-emerald-600">
-            {{ game.current_question.answer | fmt_number }} {{ game.current_question.unit }}
+            {{ game.current_question.answer | fmt_answer }} {{ game.current_question.unit }}
         </p>
     </div>
 
-    {% if game.current_question_index in participant.estimates %}
+    {% set own = participant.estimates[game.current_question_index] if game.current_question_index in participant.estimates else none %}
+    {% if own %}
     <div class="card border rounded-2xl p-6 mb-4">
         <p class="text-sm text-slate-500 mb-2">Your estimate</p>
-        <p class="text-2xl font-mono">
-            {{ "%.1f" | format(participant.estimates[game.current_question_index].mu) }}
-            &plusmn; {{ "%.1f" | format(participant.estimates[game.current_question_index].sigma) }}
-        </p>
+        <p data-testid="own-estimate" class="text-2xl font-mono">{{ own | fmt_estimate }}</p>
         {% if game.current_question_index in participant.scores %}
-        <p class="text-lg font-mono font-bold text-indigo-600 mt-2">
+        <p data-testid="own-points" class="text-lg font-mono font-bold text-indigo-600 mt-2">
             {{ "%.1f" | format(participant.scores[game.current_question_index]) }} pts
         </p>
         {% endif %}
     </div>
+    {% if game.current_question.practice %}
+    {% set rows = game.sigma_what_if(participant.id) %}
+    {% if rows %}
+    {% set top = rows | map(attribute="points") | max %}
+    {# Points shown as equal count as equal, and a tie goes to the player. #}
+    {% set best = 1 if rows[1].points > top - 0.05 else (0 if rows[0].points == top else 2) %}
+    <div data-testid="practice-panel" class="card border rounded-2xl p-4 mb-4 text-left">
+        <p class="text-sm text-slate-500 mb-2 text-center">Same guess, different width</p>
+        {% for row in rows %}
+        <div class="flex items-center gap-2 px-2 py-2 rounded-lg {% if loop.index0 == best %}ring-2 ring-emerald-500{% endif %}">
+            <span class="flex-1 min-w-0">
+                <span class="block font-semibold">{{ row.label }}{% if loop.index0 == best %} <span class="text-xs font-semibold text-emerald-600">best</span>{% endif %}</span>
+                <span class="block font-mono text-xs text-slate-500">{{ {"mu": own.mu, "sigma": row.sigma, "dist": own.dist} | fmt_estimate }}</span>
+            </span>
+            <span class="font-mono font-bold text-indigo-600 shrink-0">{{ "%.1f" | format(row.points) }} pts</span>
+        </div>
+        {% endfor %}
+        <p class="text-sm text-slate-500 mt-3">
+            {%- if top < 0.05 %}Too far off for any of these widths: narrower pays when you are close and costs when you are not.
+            {%- elif best == 0 %}You were close, so narrower would have paid more, but it costs you when you are further off.
+            {%- elif best == 1 %}Your width was the best of the three: narrower pays when you are close and costs when you are not.
+            {%- else %}You were further off, so wider would have paid more: narrower only pays when you are close.
+            {%- endif %}</p>
+    </div>
+    {% endif %}
+    {% endif %}
     {% endif %}
 
     {% set estimates = game.get_current_estimates() %}
-    {% set own = participant.estimates[game.current_question_index] if game.current_question_index in participant.estimates else none %}
     {% if estimates %}
     <div class="rounded-2xl border border-slate-200 bg-white p-2 mb-4">
         <svg id="participant-reveal-chart" class="w-full h-auto" viewBox="0 0 800 320" preserveAspectRatio="xMidYMid meet"></svg>
     </div>
     <script>
     (function() {
-        var estimates = [{% for e in estimates %}{"mu":{{ e.mu | tojson }},"sigma":{{ e.sigma | tojson }}}{% if not loop.last %},{% endif %}{% endfor %}];
+        var estimates = [{% for e in estimates %}{"mu":{{ e.mu | tojson }},"sigma":{{ e.sigma | tojson }},"dist":{{ e.dist | tojson }}}{% if not loop.last %},{% endif %}{% endfor %}];
         var unit = {{ game.current_question.unit | tojson }};
         var answer = {{ game.current_question.answer | tojson }};
-        var own = {% if own %}{"mu":{{ own.mu | tojson }},"sigma":{{ own.sigma | tojson }}}{% else %}null{% endif %};
+        var own = {% if own %}{"mu":{{ own.mu | tojson }},"sigma":{{ own.sigma | tojson }},"dist":{{ own.dist | tojson }}}{% else %}null{% endif %};
         renderDistChart("participant-reveal-chart", estimates, unit, answer, true, {fontScale: 1.8, own: own});
     })();
     </script>
@@ -436,7 +401,10 @@
 <!-- Player's rank for this question -->
 <div class="text-center mt-8">
     <p class="text-sm text-slate-500 mb-2">{{ participant.nickname }}</p>
-    <h2 class="text-xl font-semibold mb-6">Question {{ game.current_question_index + 1 }} Scores</h2>
+    <h2 class="text-xl font-semibold {{ "mb-1" if game.current_question.practice else "mb-6" }}">{{ game.question_label() }} Scores</h2>
+    {% if game.current_question.practice %}
+    <p data-testid="practice-note" class="text-sm font-semibold text-amber-600 mb-6">Practice round: no points on the board</p>
+    {% endif %}
 
     {% set results = game.get_question_results() %}
     {% set ns = namespace(rank=none) %}
@@ -450,7 +418,7 @@
         <div class="card border rounded-xl px-4 py-2 flex items-center gap-3 {% if r.participant_id == participant.id %}ring-2 ring-indigo-500{% endif %}">
             <span class="text-lg font-bold text-slate-400 w-6 text-center shrink-0">{{ loop.index }}</span>
             <span class="flex-1 font-semibold truncate">{{ r.nickname }}</span>
-            <span class="font-mono text-xs text-slate-500 shrink-0">{{ "%.1f" | format(r.mu) }} &plusmn; {{ "%.1f" | format(r.sigma) }}</span>
+            <span class="font-mono text-xs text-slate-500 shrink-0">{{ r | fmt_estimate }}</span>
             <span class="font-mono font-bold text-indigo-600 w-14 text-right shrink-0">{{ "%.1f" | format(r.points) }}</span>
         </div>
         {% endfor %}
