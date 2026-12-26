@@ -712,6 +712,12 @@
         if (current && !document.hidden) current.tick();
     });
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(refresh);
+    // HTMX settles a swap about 20 ms after the inline init() has run: for
+    // every element whose id was also on the old screen it writes the server's
+    // attributes back, which drops the classes and states render() had set.
+    // Drawing again after the settle makes a live swap end up exactly like a
+    // reload.
+    document.addEventListener('htmx:afterSettle', refresh);
 
     global.AnswerInput = {
         init: init,
