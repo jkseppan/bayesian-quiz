@@ -1,7 +1,9 @@
 Question: How many years old is Python today?
-Answer: 34.0
+Answer: 35.8
 Unit: years
 Scale: 10.0
+Fetch: fetch/python_age.py
+Tolerance: 0.05
 Factoid: Python was conceived in the late 1980s by Guido van Rossum at CWI in the Netherlands.
   It was named after Monty Python, not the snake.
   The first public release was Python 0.9.0 in February 1991.

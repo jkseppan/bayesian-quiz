@@ -186,6 +186,8 @@ src/bayesian_quiz/
 ├── state.py                 # GameManager, GamePhase state machine, estimate storage
 ├── scoring.py               # CRPS math
 ├── questions.py             # RFC 822-style quiz file parser
+├── check.py                 # `bayesian-quiz-check` / `just check-quiz`: lint a quiz file
+├── room.py                  # Simulated room: suggests Scale from a well-informed sigma
 ├── static/
 │   └── dist-chart.js        # SVG Gaussian curve rendering
 └── templates/
@@ -202,7 +204,15 @@ src/bayesian_quiz/
         └── nickname_arena.html
 
 quizzes/
-└── sample.txt               # RFC 822-style question file
+├── sample.txt               # RFC 822-style question file
+└── fetch/                   # Fetch scripts for answers that change (helper: quizfetch.py)
+
+tools/
+├── bank.py                  # Question-bank pipeline: drafts → blind check → panel → Scale
+├── prompts/                 # Writer, checker and panelist briefs for subagents
+└── page/                    # Organiser page: browse, pick, export
+
+bank/                        # Private question bank (git-ignored: it holds answers)
 
 tests/                       # 97+ tests (pytest)
 simulate_players.py          # Load testing (up to 150 concurrent players)
@@ -227,7 +237,8 @@ Scale: 5.0
 Factoid: Discovered at CERN in 2012.
 ```
 
-`Scale` controls CRPS normalization — choose it to match the natural uncertainty of the question.
+`Scale` controls CRPS normalization — set it so a well-informed player scores 60 to 90 points (`just check-quiz <slug> -v` simulates a room from an optional `Sigma` field).
+Unknown fields are ignored by the app; the checker understands `Sigma`, `Source`, `As-Of`, `Tolerance` and `Fetch` (a script that prints today's answer).
 `Intro` (optional) displays context on the projector before the question timer starts.
 
 ## Future Ideas

@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quiz question bank</title>
+<meta name="claude:search" content="A private question bank for the Bayesian Quiz, a live estimation quiz where players answer with a mean and an uncertainty. The organiser browses fact-checked numeric questions by theme, sees each answer, source and suggested Scale, picks questions for a quiz night and exports them as a quiz file. It also holds a shortlist for the next event and a short form for the organiser's preferences. A question picker or quiz builder.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap top-row">
+    <div class="brand">
+      <svg viewBox="0 0 68 40" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" aria-hidden="true"><path d="M2 36 C 20 36, 24 4, 34 4 S 48 36, 66 36"/></svg>
+      <span>Quiz question bank</span>
+    </div>
+    <div class="tally" id="tally" aria-live="polite"></div>
+    <label class="switch"><input type="checkbox" id="hide-answers"> Hide answers</label>
+  </div>
+  <nav class="wrap tabs" aria-label="Views">
+    <a href="#shortlist" data-view="shortlist">19 January shortlist</a>
+    <a href="#browse" data-view="browse">All questions</a>
+    <a href="#quiz" data-view="quiz">Your quiz <span class="count" id="pick-count">0</span></a>
+    <a href="#needs" data-view="needs">Claude needs from you</a>
+    <a href="#method" data-view="method">How it was checked</a>
+  </nav>
+</header>
+
+<main class="wrap">
+  <p class="notice" id="private-note">This page shows every answer. Keep it private: do not share it with players.</p>
+  <p class="notice warn" id="store-note" hidden></p>
+
+  <section id="view-shortlist" class="view" hidden>
+    <div class="view-head">
+      <h1>Shortlist for 19 January 2027</h1>
+      <p class="lede" id="shortlist-lede"></p>
+    </div>
+    <div id="shortlist-list" class="cards"></div>
+  </section>
+
+  <section id="view-browse" class="view" hidden>
+    <div class="view-head">
+      <h1>All questions</h1>
+      <p class="lede">Filter, read, and add questions to your quiz. Mark the ones that are not for you: that steers what gets written next.</p>
+    </div>
+    <div class="filters">
+      <input type="search" id="f-search" placeholder="Search questions, factoids, sources" aria-label="Search">
+      <select id="f-theme" aria-label="Theme"></select>
+      <select id="f-status" aria-label="Check status">
+        <option value="verified">Passed the independent check</option>
+        <option value="all">Every status</option>
+        <option value="draft">Not checked yet</option>
+        <option value="failed">Failed the check</option>
+      </select>
+      <select id="f-kind" aria-label="Kind">
+        <option value="all">Any kind</option>
+        <option value="reasoning">Reasoning</option>
+        <option value="knowledge">Knowledge</option>
+        <option value="surprise">Surprise</option>
+        <option value="live">Answer changes over time</option>
+      </select>
+      <select id="f-sort" aria-label="Order">
+        <option value="id">By theme</option>
+        <option value="fun">Most appealing to the panel</option>
+        <option value="spread">Most spread in the room</option>
+        <option value="short">Shortest to read</option>
+      </select>
+    </div>
+    <p class="result-count" id="result-count"></p>
+    <div id="browse-list" class="cards"></div>
+    <button type="button" class="btn" id="more" hidden>Show more</button>
+  </section>
+
+  <section id="view-quiz" class="view" hidden>
+    <div class="view-head">
+      <h1>Your quiz</h1>
+      <p class="lede" id="quiz-lede"></p>
+    </div>
+    <ol id="quiz-list" class="run"></ol>
+    <div class="export" id="export" hidden>
+      <div class="export-row">
+        <label for="quiz-code">Quiz code</label>
+        <input type="text" id="quiz-code" value="pydata-2027-01" pattern="[a-z0-9_-]{1,64}" spellcheck="false">
+        <label class="switch"><input type="checkbox" id="with-notes"> Include sources and notes</label>
+      </div>
+      <div class="export-row">
+        <button type="button" class="btn primary" id="download">Download quiz file</button>
+        <button type="button" class="btn" id="copy">Copy quiz file</button>
+        <span class="status" id="export-status" role="status"></span>
+      </div>
+      <pre id="export-text" tabindex="0"></pre>
+      <div class="steps">
+        <h2>On the day</h2>
+        <ol>
+          <li>Save the file as <code>quizzes/<span class="code-slug">pydata-2027-01</span>.txt</code> in your checkout (the folder is git-ignored).</li>
+          <li>Run <code>just check-quiz <span class="code-slug">pydata-2027-01</span></code>. It reads the file the way the app will and lists anything wrong.</li>
+          <li id="live-step" hidden><span id="live-text"></span> <button type="button" class="btn" id="save-fetch">Save fetch scripts</button> <span class="status" id="fetch-status" role="status"></span></li>
+          <li>Upload with <code>just exe-quiz <span class="code-slug">pydata-2027-01</span></code>, before anyone opens the quiz code.</li>
+        </ol>
+      </div>
+    </div>
+  </section>
+
+  <section id="view-needs" class="view" hidden>
+    <div class="view-head">
+      <h1>Claude needs from you</h1>
+      <p class="lede">Answers save as you type and Claude reads them from this page. Nothing here is required to keep going: each answer makes the next batch fit better.</p>
+    </div>
+    <form id="needs-form" class="needs" autocomplete="off">
+      <div class="need" id="need-status-box" hidden>
+        <h2>Open requests</h2>
+        <div id="need-status"></div>
+      </div>
+      <div class="need">
+        <h2><label for="n-past">One or two real quiz files from past nights</label></h2>
+        <p>The taste reference: how long your questions are, how hard, what made the room laugh. Paste them here. They stay on this private page.</p>
+        <textarea id="n-past" rows="6" placeholder="Question: …&#10;Answer: …"></textarea>
+      </div>
+      <div class="need two">
+        <div>
+          <h2><label for="n-favour">Topics to favour</label></h2>
+          <textarea id="n-favour" rows="3" placeholder="e.g. Finland, energy, sports analytics"></textarea>
+        </div>
+        <div>
+          <h2><label for="n-avoid">Topics to avoid</label></h2>
+          <textarea id="n-avoid" rows="3" placeholder="e.g. anything about LLM benchmarks"></textarea>
+        </div>
+      </div>
+      <div class="need">
+        <h2><label for="n-host">A round about the host company?</label></h2>
+        <div class="inline">
+          <select id="n-host">
+            <option value="">Not decided</option>
+            <option value="no">No</option>
+            <option value="yes">Yes</option>
+          </select>
+          <input type="text" id="n-host-name" placeholder="Host company and anything public about it worth asking" aria-label="Host company">
+        </div>
+      </div>
+      <div class="need">
+        <h2><label for="n-home">Where should the bank live?</label></h2>
+        <p>It must stay where players cannot browse it. Until you say otherwise it lives only on this private page, and nothing with answers is committed to the public repository.</p>
+        <select id="n-home">
+          <option value="">Not decided: keep it on this page</option>
+          <option value="page">Only on this private page</option>
+          <option value="private-repo">A private GitHub repository</option>
+          <option value="vm">A folder on the quiz server</option>
+          <option value="other">Somewhere else</option>
+        </select>
+        <input type="text" id="n-home-note" placeholder="Details, e.g. the repository name" aria-label="Details about where the bank should live">
+      </div>
+      <div class="need">
+        <h2><label for="n-log">Questions that ask for a power of ten</label></h2>
+        <p>Some quantities span orders of magnitude, where a normal distribution fits badly. The bank asks those as “10 to the power x: what is x?”.</p>
+        <select id="n-log">
+          <option value="">Not decided</option>
+          <option value="yes">Fine, the room likes them</option>
+          <option value="few">A few per night at most</option>
+          <option value="no">Avoid them</option>
+        </select>
+      </div>
+      <div class="need">
+        <h2><label for="n-else">Anything else</label></h2>
+        <textarea id="n-else" rows="3" placeholder="Tone, length, difficulty, a question you always wanted to ask"></textarea>
+      </div>
+      <p class="status" id="needs-status" role="status"></p>
+    </form>
+  </section>
+
+  <section id="view-method" class="view" hidden>
+    <div class="view-head">
+      <h1>How it was checked</h1>
+    </div>
+    <div class="prose" id="method-body"></div>
+  </section>
+</main>
+
+<template id="card-template">
+  <article class="card">
+    <div class="meta">
+      <span class="qid"></span>
+      <span class="chip theme"></span>
+      <span class="chip kind"></span>
+      <span class="pill"></span>
+      <span class="flags"></span>
+    </div>
+    <p class="intro"></p>
+    <h3 class="question"></h3>
+    <p class="why"></p>
+    <div class="answer-row">
+      <button type="button" class="answer" title="Show or hide this answer"><span class="value"></span> <span class="unit"></span></button>
+      <span class="scale"></span>
+      <span class="room" aria-label="Simulated room"></span>
+    </div>
+    <p class="factoid"></p>
+    <details>
+      <summary>Source and checks</summary>
+      <dl class="detail"></dl>
+    </details>
+    <div class="actions">
+      <button type="button" class="btn primary pick"></button>
+      <button type="button" class="btn quiet reject" aria-pressed="false">Not for us</button>
+      <input type="text" class="note" placeholder="Note for Claude: fix, reword, why not">
+    </div>
+  </article>
+</template>
+
+<script src="app.js" type="module"></script>
+</body>
+</html>

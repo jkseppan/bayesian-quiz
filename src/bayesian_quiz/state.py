@@ -1,6 +1,7 @@
 """Game state management for Bayesian Quiz."""
 
 import asyncio
+import logging
 import math
 import re
 import time
@@ -9,6 +10,8 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 
 from bayesian_quiz.scoring import crps_normal, crps_to_points
+
+logger = logging.getLogger(__name__)
 
 QUESTION_DURATION_SECONDS = 30
 GRACE_PERIOD_SECONDS = 3
@@ -141,8 +144,9 @@ class GameState:
 class GameManager:
     """Manages game state and broadcasts updates to connected clients."""
 
-    def __init__(self, questions: list[Question]) -> None:
+    def __init__(self, questions: list[Question], slug: str | None = None) -> None:
         self.state = GameState(questions=list(questions))
+        self.slug = slug
         self._subscribers: list[asyncio.Queue[str]] = []
         self._auto_advance_task: asyncio.Task | None = None
         self._shutting_down = False
@@ -295,9 +299,22 @@ class GameManager:
         return GamePhase.END
 
     async def reset(self) -> None:
-        """Reset the game to initial state, keeping the same questions."""
+        """Reset the game to initial state.
+
+        A game opened by quiz code re-reads its quiz, so a file uploaded again under the
+        same code takes effect here without a restart. If the new file is missing or does
+        not parse, the questions already loaded stay.
+        """
         questions = self.state.questions
-        self.state = GameState(questions=questions)
+        if self.slug is not None:
+            from bayesian_quiz.questions import load_quiz
+
+            try:
+                questions = load_quiz(self.slug)
+            except (FileNotFoundError, ValueError) as exc:
+                logger.error("Quiz %r not reloaded, keeping the loaded questions: %s",
+                             self.slug, exc)
+        self.state = GameState(questions=list(questions))
         await self.broadcast("phase_changed")
 
 
@@ -307,5 +324,5 @@ games: dict[str, GameManager] = {}
 def get_or_create_game(slug: str) -> GameManager:
     if slug not in games:
         from bayesian_quiz.questions import load_quiz
-        games[slug] = GameManager(load_quiz(slug))
+        games[slug] = GameManager(load_quiz(slug), slug=slug)
     return games[slug]

@@ -4,6 +4,10 @@ test *args:
 dev:
     uv run bayesian-quiz
 
+# Check a quiz file before a quiz night (add --fetch to refresh live answers)
+check-quiz slug *args:
+    uv run bayesian-quiz-check {{slug}} {{args}}
+
 simulate n='20' url='http://127.0.0.1:8000':
     uv run simulate_players.py -n {{n}} -u {{url}}
 
