@@ -18,6 +18,11 @@ GRACE_PERIOD_SECONDS = 3
 INTRO_SLIDE_COUNT = 5
 _WHITESPACE_RUN = re.compile(r"\s+")
 
+# How a question's estimates are entered and scored
+NORMAL = "normal"
+LOGNORMAL = "lognormal"
+DISTRIBUTIONS = (NORMAL, LOGNORMAL)
+
 
 def sanitize_nickname(raw: str) -> str:
     """Normalize and sanitize a nickname.
@@ -49,8 +54,16 @@ class GamePhase(StrEnum):
 class Estimate:
     """A participant's estimate for a question."""
 
-    mu: float  # Mean estimate
-    sigma: float  # Standard deviation (uncertainty)
+    mu: float  # normal: mean. lognormal: best guess (the median), > 0
+    sigma: float  # normal: standard deviation. lognormal: "times or divide by" factor, > 1
+    dist: str = NORMAL  # the distribution of the question it answers
+
+    @property
+    def interval68(self) -> tuple[float, float]:
+        """The central 68% range: μ ± σ, or best guess ÷ factor to best guess × factor."""
+        if self.dist == LOGNORMAL:
+            return self.mu / self.sigma, self.mu * self.sigma
+        return self.mu - self.sigma, self.mu + self.sigma
 
 
 @dataclass
@@ -77,6 +90,8 @@ class Question:
     fun_fact: str = ""
     scale: float = 10.0
     intro: str = ""
+    distribution: str = NORMAL  # NORMAL or LOGNORMAL
+    practice: bool = False  # a warm-up: scored and shown, never counted in the standings
 
 
 @dataclass
@@ -209,7 +224,9 @@ class GameManager:
         if sigma <= 0:
             raise ValueError("Uncertainty must be greater than zero")
 
-        estimate = Estimate(mu=mu, sigma=sigma)
+        question = self.state.current_question
+        dist = question.distribution if question else NORMAL
+        estimate = Estimate(mu=mu, sigma=sigma, dist=dist)
         self.state.participants[participant_id].estimates[
             self.state.current_question_index
         ] = estimate
