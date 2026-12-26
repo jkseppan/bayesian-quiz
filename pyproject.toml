@@ -61,6 +61,7 @@ allowed-confusables = ["\u202F"]  # narrow no-break space: thousands separator
 "tests/test_xss.py" = ["E501"]    # XSS payload strings cannot be shortened
 "simulate_players.py" = ["RUF001", "E501"]  # Greek letters and long payloads are intentional
 "checks/heldout/browser/*.py" = ["E501"]  # embedded JavaScript and regular expressions
+"tools/tryit/build.py" = ["E501"]  # long failure messages and HTML lines
 
 [tool.pytest.ini_options]
 filterwarnings = [

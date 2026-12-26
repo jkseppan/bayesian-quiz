@@ -135,7 +135,7 @@ from bayesian_quiz.state import (  # noqa: E402
 
 
 class Node:
-    def __init__(self, tag: str, attrs: dict[str, str], parent: "Node | None") -> None:
+    def __init__(self, tag: str, attrs: dict[str, str], parent: Node | None) -> None:
         self.tag = tag
         self.attrs = attrs
         self.parent = parent
@@ -147,7 +147,7 @@ class Node:
             if isinstance(child, Node):
                 yield from child.walk()
 
-    def find_all(self, **attrs: str) -> list["Node"]:
+    def find_all(self, **attrs: str) -> list[Node]:
         def match(node: Node) -> bool:
             for key, want in attrs.items():
                 have = node.attrs.get("class" if key == "class_" else key.replace("_", "-"))
@@ -162,7 +162,7 @@ class Node:
 
         return [node for node in self.walk() if match(node)]
 
-    def find(self, **attrs: str) -> "Node | None":
+    def find(self, **attrs: str) -> Node | None:
         found = self.find_all(**attrs)
         return found[0] if found else None
 
@@ -172,7 +172,7 @@ class Node:
 
 
 class _TreeBuilder(HTMLParser):
-    VOID = {"input", "br", "img", "meta", "link", "hr"}
+    VOID = frozenset({"input", "br", "img", "meta", "link", "hr"})
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
@@ -314,14 +314,48 @@ LOG_REFUSALS = [
 # Things a phone keyboard, a paste or a slip can produce. Each is sent to the real
 # endpoint and to the page's stand-in, which must give the same verdict and numbers.
 JUDGE_TEXTS = [
-    ("12", "3"), ("12,5", "0,5"), ("12.5", ".5"), ("12.", "3"), (" 12 ", " 3 "),
-    ("1 234", "100"), ("12\u2009345", "1\u202f000"), ("12\u00a0345", "50"), ("+7", "2"),
-    ("\u221240", "5"), ("-40", "5"), ("-0", "2"), ("1e3", "2e1"), ("1E3", "2"), ("1e-2", "1,5"),
-    ("", "5"), ("5", ""), (" ", " "), ("1,2,3", "5"), ("1.2.3", "5"), ("--5", "2"), ("5", "-2"),
-    ("5", "0"), ("1e400", "2"), ("5", "1e400"), ("0x10", "2"), ("\u0663", "2"), ("5e", "2"),
-    ("nan", "2"), ("inf", "2"), ("5", "1"), ("5", "1.0000001"), ("5", "1000000"),
-    ("5", "1000001"), ("0", "2"), ("-3", "2"), ("0.000001", "1.5"), ("123456789012", "1.2"),
-    ("1e-320", "1000000"), ("1e305", "1000000"), ("1e305", "2"), ("7", "0.5"),
+    ("12", "3"),
+    ("12,5", "0,5"),
+    ("12.5", ".5"),
+    ("12.", "3"),
+    (" 12 ", " 3 "),
+    ("1 234", "100"),
+    ("12\u2009345", "1\u202f000"),
+    ("12\u00a0345", "50"),
+    ("+7", "2"),
+    ("\u221240", "5"),
+    ("-40", "5"),
+    ("-0", "2"),
+    ("1e3", "2e1"),
+    ("1E3", "2"),
+    ("1e-2", "1,5"),
+    ("", "5"),
+    ("5", ""),
+    (" ", " "),
+    ("1,2,3", "5"),
+    ("1.2.3", "5"),
+    ("--5", "2"),
+    ("5", "-2"),
+    ("5", "0"),
+    ("1e400", "2"),
+    ("5", "1e400"),
+    ("0x10", "2"),
+    ("\u0663", "2"),
+    ("5e", "2"),
+    ("nan", "2"),
+    ("inf", "2"),
+    ("5", "1"),
+    ("5", "1.0000001"),
+    ("5", "1000000"),
+    ("5", "1000001"),
+    ("0", "2"),
+    ("-3", "2"),
+    ("0.000001", "1.5"),
+    ("123456789012", "1.2"),
+    ("1e-320", "1000000"),
+    ("1e305", "1000000"),
+    ("1e305", "2"),
+    ("7", "0.5"),
 ]
 
 # Estimates whose own reveal screen is read back to check how the page writes an
@@ -329,18 +363,49 @@ JUDGE_TEXTS = [
 # round differently unless the port takes care.
 REVEAL_PROBES = {
     "normal": [
-        ("72", "10"), ("62.71", "12"), ("40", "5"), ("100000", "1"), ("72.71", "0.25"),
-        ("1.25", "2.25"), ("122500", "123500"), ("-38.8", "4"), ("-1234.5", "99994"),
-        ("99995", "0.125"), ("0.00012345", "0.0625"), ("1234567", "2.5"), ("85", "3"),
-        ("70", "40"), ("-0.5", "12.25"), ("8200000000", "1e12"), ("3.14159", "0.001"),
-        ("1e-7", "1e-5"), ("999.95", "999.94"), ("12345678901234", "5e15"), ("73", "1"),
+        ("72", "10"),
+        ("62.71", "12"),
+        ("40", "5"),
+        ("100000", "1"),
+        ("72.71", "0.25"),
+        ("1.25", "2.25"),
+        ("122500", "123500"),
+        ("-38.8", "4"),
+        ("-1234.5", "99994"),
+        ("99995", "0.125"),
+        ("0.00012345", "0.0625"),
+        ("1234567", "2.5"),
+        ("85", "3"),
+        ("70", "40"),
+        ("-0.5", "12.25"),
+        ("8200000000", "1e12"),
+        ("3.14159", "0.001"),
+        ("1e-7", "1e-5"),
+        ("999.95", "999.94"),
+        ("12345678901234", "5e15"),
+        ("73", "1"),
     ],
     "lognormal": [
-        ("2300", "3"), ("1", "1.1"), ("23000", "3"), ("8000000000", "1.2"), ("5000", "2"),
-        ("1.25", "1.004"), ("122500", "1.0000001"), ("2500", "10"), ("9999", "999.9"),
-        ("0.00012345", "1000"), ("7500000000", "123456"), ("1e15", "1000000"),
-        ("2300", "1.25"), ("300", "77.5"), ("12345678", "1.125"), ("99994", "1.5"),
-        ("99995", "2.5"), ("3", "50"), ("8200000000", "1.01"), ("82000000", "100"),
+        ("2300", "3"),
+        ("1", "1.1"),
+        ("23000", "3"),
+        ("8000000000", "1.2"),
+        ("5000", "2"),
+        ("1.25", "1.004"),
+        ("122500", "1.0000001"),
+        ("2500", "10"),
+        ("9999", "999.9"),
+        ("0.00012345", "1000"),
+        ("7500000000", "123456"),
+        ("1e15", "1000000"),
+        ("2300", "1.25"),
+        ("300", "77.5"),
+        ("12345678", "1.125"),
+        ("99994", "1.5"),
+        ("99995", "2.5"),
+        ("3", "50"),
+        ("8200000000", "1.01"),
+        ("82000000", "100"),
     ],
 }
 
@@ -450,14 +515,16 @@ def play(*, with_answers: bool, crowd: list[list[tuple[str, str]]]) -> dict:
             fragment = player.fragment()
             tree = parse_html(fragment)
             stored = game.state.participants[player.id].estimates[qi]
-            shot["probes"].append({
-                "mu": stored.mu,
-                "sigma": stored.sigma,
-                "estimate": squash(tree.find(data_testid="own-estimate").text),
-                "points": squash(tree.find(data_testid="own-points").text),
-                "panel": read_panel(fragment),
-                "fragment": fragment,
-            })
+            shot["probes"].append(
+                {
+                    "mu": stored.mu,
+                    "sigma": stored.sigma,
+                    "estimate": squash(tree.find(data_testid="own-estimate").text),
+                    "points": squash(tree.find(data_testid="own-points").text),
+                    "panel": read_panel(fragment),
+                    "fragment": fragment,
+                }
+            )
         out["questions"].append(shot)
         next_question(game)
     games.clear()
@@ -484,7 +551,11 @@ def run_js(calls: list[list]) -> list:
 
 
 def decode(value):
-    return {"nan": math.nan, "inf": math.inf, "-inf": -math.inf}.get(value, value) if isinstance(value, str) else value
+    return (
+        {"nan": math.nan, "inf": math.inf, "-inf": -math.inf}.get(value, value)
+        if isinstance(value, str)
+        else value
+    )
 
 
 def check_crps(questions) -> str:
@@ -497,7 +568,25 @@ def check_crps(questions) -> str:
                 for factor in (1.0001, 1.01, 1.1, 1.5, 2, 3, 10, 100, 1e4, 1e6):
                     cases.append(("lognormal", answer * 10.0**decade, float(factor), answer, scale))
         else:
-            for offset in (-200, -20, -5, -2, -1, -0.5, -0.1, -0.01, 0, 0.01, 0.1, 0.5, 1, 2, 5, 20, 200):
+            for offset in (
+                -200,
+                -20,
+                -5,
+                -2,
+                -1,
+                -0.5,
+                -0.1,
+                -0.01,
+                0,
+                0.01,
+                0.1,
+                0.5,
+                1,
+                2,
+                5,
+                20,
+                200,
+            ):
                 for width in (1e-6, 1e-3, 0.01, 0.1, 0.3, 1, 3, 10, 100, 1e4):
                     cases.append(("normal", answer + offset * scale, width * scale, answer, scale))
     theirs = [decode(v) for v in run_js([["points", *case] for case in cases])]
@@ -507,8 +596,10 @@ def check_crps(questions) -> str:
         ours = crps_to_points(crps_estimate(dist, mu, sigma, answer), scale)
         difference = abs(ours - js_points)
         if not difference <= POINTS_TOLERANCE:
-            fail(f"crps.js disagrees with scoring.py by {difference:.4g} points for {case}: "
-                 f"Python {ours!r}, JavaScript {js_points!r}")
+            fail(
+                f"crps.js disagrees with scoring.py by {difference:.4g} points for {case}: "
+                f"Python {ours!r}, JavaScript {js_points!r}"
+            )
         worst = max(worst, difference)
 
     xs = [x / 8 for x in range(-80, 81)] + [1e-12, 1e-6, 12.5, 20.0, 26.0]
@@ -516,13 +607,15 @@ def check_crps(questions) -> str:
     worst_erf = max(abs(math.erf(x) - got) for x, got in zip(xs, erf_js[: len(xs)], strict=True))
     worst_erfc = max(
         abs(math.erfc(x) - got) / math.erfc(x)
-        for x, got in zip(xs, erf_js[len(xs):], strict=True)
+        for x, got in zip(xs, erf_js[len(xs) :], strict=True)
         if math.erfc(x) > 0
     )
     if worst_erf > 1e-12 or worst_erfc > 1e-9:
         fail(f"crps.js erf/erfc is off: erf by {worst_erf:.3g}, erfc by {worst_erfc:.3g} relative")
-    return (f"{len(cases)} scoring cases within {worst:.2g} points; "
-            f"erf within {worst_erf:.1g}, erfc within {worst_erfc:.1g} relative")
+    return (
+        f"{len(cases)} scoring cases within {worst:.2g} points; "
+        f"erf within {worst_erf:.1g}, erfc within {worst_erfc:.1g} relative"
+    )
 
 
 def check_port(questions, answered: dict, refusals: list[dict]) -> str:
@@ -536,7 +629,9 @@ def check_port(questions, answered: dict, refusals: list[dict]) -> str:
             if "refusal" in real:
                 same = names.get(js.get("refusal")) == real["refusal"]
             else:
-                same = "refusal" not in js and js["mu"] == real["mu"] and js["sigma"] == real["sigma"]
+                same = (
+                    "refusal" not in js and js["mu"] == real["mu"] and js["sigma"] == real["sigma"]
+                )
             if not same:
                 fail(f"app-port.js judges {mu!r}, {sigma!r} ({dist}) as {js}, the app as {real}")
             checked += 1
@@ -548,15 +643,19 @@ def check_port(questions, answered: dict, refusals: list[dict]) -> str:
         for probe in shot["probes"]:
             est = {"mu": probe["mu"], "sigma": probe["sigma"], "dist": dist}
             calls.append(["fmtEstimate", est])
-            calls.append(["points", dist, probe["mu"], probe["sigma"], question.answer, question.scale])
+            calls.append(
+                ["points", dist, probe["mu"], probe["sigma"], question.answer, question.scale]
+            )
             calls.append(["whatIf", est, question.answer, question.scale])
         results = run_js(calls)
         follow_up = []
         for i, probe in enumerate(shot["probes"]):
-            text, points, what_if = results[3 * i: 3 * i + 3]
+            text, points, what_if = results[3 * i : 3 * i + 3]
             if text != probe["estimate"]:
-                fail(f"app-port.js writes {probe['mu']!r}, {probe['sigma']!r} as {text!r}, "
-                     f"the app as {probe['estimate']!r}")
+                fail(
+                    f"app-port.js writes {probe['mu']!r}, {probe['sigma']!r} as {text!r}, "
+                    f"the app as {probe['estimate']!r}"
+                )
             follow_up.append(["fmtPoints", decode(points)])
             if question.practice:
                 panel = probe["panel"]
@@ -564,37 +663,82 @@ def check_port(questions, answered: dict, refusals: list[dict]) -> str:
                     fail(f"practice panel present in one and not the other for {probe['mu']!r}")
                 if panel is not None:
                     if what_if["best"] != panel["best"] or what_if["verdict"] != panel["verdict"]:
-                        fail(f"practice panel verdict differs for {probe['mu']!r}, {probe['sigma']!r}: "
-                             f"page {what_if['best']}, {what_if['verdict']}; app {panel}")
+                        fail(
+                            f"practice panel verdict differs for {probe['mu']!r}, {probe['sigma']!r}: "
+                            f"page {what_if['best']}, {what_if['verdict']}; app {panel}"
+                        )
                     for row in what_if["rows"]:
-                        follow_up.append(["fmtEstimate", {"mu": probe["mu"], "sigma": decode(row["sigma"]), "dist": dist}])
+                        follow_up.append(
+                            [
+                                "fmtEstimate",
+                                {"mu": probe["mu"], "sigma": decode(row["sigma"]), "dist": dist},
+                            ]
+                        )
                         follow_up.append(["fmtPoints", decode(row["points"])])
         written = iter(run_js(follow_up))
         for probe in shot["probes"]:
             if next(written) != probe["points"]:
-                fail(f"points for {probe['mu']!r}, {probe['sigma']!r} are written differently "
-                     f"from the app's {probe['points']!r}")
+                fail(
+                    f"points for {probe['mu']!r}, {probe['sigma']!r} are written differently "
+                    f"from the app's {probe['points']!r}"
+                )
             checked += 1
             if question.practice and probe["panel"] is not None:
                 for row in probe["panel"]["rows"]:
                     if next(written) != row["estimate"] or next(written) != row["points"]:
-                        fail(f"a practice panel row for {probe['mu']!r}, {probe['sigma']!r} differs from the app's {row}")
+                        fail(
+                            f"a practice panel row for {probe['mu']!r}, {probe['sigma']!r} differs from the app's {row}"
+                        )
                     checked += 1
 
     # 3. The formatters directly, over many magnitudes.
     rng = random.Random(7)
-    values = [0.0, -0.0, 1.0, 1.25, 2.5, 0.125, 99994.9, 99995.0, 122500.0, 123500.0, 999500.0,
-              999499.0, 1e9, 1.5e12, 1e16, 1e21, 1.5e-7, 5e-324, 1.7976931348623157e308]
-    values += [sign * round_sig(10 ** rng.uniform(-9, 16), rng.randint(1, 9))
-               for sign in (1, -1) for _ in range(150)]
+    values = [
+        0.0,
+        -0.0,
+        1.0,
+        1.25,
+        2.5,
+        0.125,
+        99994.9,
+        99995.0,
+        122500.0,
+        123500.0,
+        999500.0,
+        999499.0,
+        1e9,
+        1.5e12,
+        1e16,
+        1e21,
+        1.5e-7,
+        5e-324,
+        1.7976931348623157e308,
+    ]
+    values += [
+        sign * round_sig(10 ** rng.uniform(-9, 16), rng.randint(1, 9))
+        for sign in (1, -1)
+        for _ in range(150)
+    ]
     for value, got in zip(values, run_js([["fmtInput", v] for v in values]), strict=True):
         if got != app_module._fmt_input(value):
             fail(f"fmtInput({value!r}) gives {got!r}, the app {app_module._fmt_input(value)!r}")
     pairs = []
     for _ in range(300):
         mu = rng.choice((1, -1)) * round_sig(10 ** rng.uniform(-6, 13), rng.randint(1, 7))
-        pairs.append({"mu": mu, "sigma": round_sig(10 ** rng.uniform(-6, 13), rng.randint(1, 7)), "dist": "normal"})
-        pairs.append({"mu": abs(mu), "sigma": 1 + round_sig(10 ** rng.uniform(-4, 6), rng.randint(1, 5)), "dist": "lognormal"})
+        pairs.append(
+            {
+                "mu": mu,
+                "sigma": round_sig(10 ** rng.uniform(-6, 13), rng.randint(1, 7)),
+                "dist": "normal",
+            }
+        )
+        pairs.append(
+            {
+                "mu": abs(mu),
+                "sigma": 1 + round_sig(10 ** rng.uniform(-4, 6), rng.randint(1, 5)),
+                "dist": "lognormal",
+            }
+        )
     for est, got in zip(pairs, run_js([["fmtEstimate", est] for est in pairs]), strict=True):
         if got != app_module._fmt_estimate(est):
             fail(f"fmtEstimate({est}) gives {got!r}, the app {app_module._fmt_estimate(est)!r}")
@@ -620,12 +764,16 @@ def app_styles(page: str) -> str:
         fail(f"expected two <style> blocks in the participant page's head, found {len(blocks)}")
     css = "\n".join(blocks)
     css, bodies = re.subn(r"(?m)^(\s*)body(\s*\{)", r"\1#tryit-screen\2", css)
-    css, codes = re.subn(r"(?m)^(\s*)code(\s*\+\s*code)?(\s*\{)",
-                         lambda m: f"{m.group(1)}#tryit-screen code"
-                                   f"{' + code' if m.group(2) else ''}{m.group(3)}", css)
+    css, codes = re.subn(
+        r"(?m)^(\s*)code(\s*\+\s*code)?(\s*\{)",
+        lambda m: f"{m.group(1)}#tryit-screen code{' + code' if m.group(2) else ''}{m.group(3)}",
+        css,
+    )
     if bodies != 3 or codes != 2:
-        fail(f"the participant page's styles have changed (body rules: {bodies}, code rules: {codes}); "
-             "check app_styles() still scopes them correctly")
+        fail(
+            f"the participant page's styles have changed (body rules: {bodies}, code rules: {codes}); "
+            "check app_styles() still scopes them correctly"
+        )
     if re.search(r"(?m)^\s*(html|\*|body\b)", css):
         fail("the participant page now styles html, * or body in a way app_styles() does not scope")
     return css
@@ -650,12 +798,20 @@ def page_parts(page: str) -> dict:
     names = [re.fullmatch(r"/static/([\w.-]+)\?v=\w+", s) for s in static]
     if not names or not all(names):
         fail(f"unexpected static scripts in the participant page: {static}")
-    fonts = one(r'<link href="(https://fonts\.googleapis\.com/[^"]+)" rel="stylesheet">', head, "font stylesheet")
+    fonts = one(
+        r'<link href="(https://fonts\.googleapis\.com/[^"]+)" rel="stylesheet">',
+        head,
+        "font stylesheet",
+    )
     body = one(r'<body class="([^"]*)">', page, "<body> tag")
     screen_classes = [c for c in body.group(1).split() if c != "min-h-screen"]
     one(r'<div id="sse" hidden></div>', page, "#sse element")
     main = one(r'<div id="main-content"[^>]*>', page, "#main-content element")
-    for needed in ('hx-get="/fragments/participant?', 'hx-trigger="phase_changed from:#sse"', 'hx-swap="innerHTML"'):
+    for needed in (
+        'hx-get="/fragments/participant?',
+        'hx-trigger="phase_changed from:#sse"',
+        'hx-swap="innerHTML"',
+    ):
         if needed not in main.group(0):
             fail(f"#main-content no longer carries {needed}")
     return {
@@ -710,11 +866,13 @@ def fragment_scripts(clean: dict, answered: dict) -> tuple[str, list[dict]]:
         if not match or match.group("own") != "null":
             fail("the reveal fragment's chart script has changed shape")
         calls.add(match.group("call"))
-        charts.append({
-            "estimates": json.loads(match.group("estimates")),
-            "unit": json.loads(match.group("unit")),
-            "answer": json.loads(match.group("answer")),
-        })
+        charts.append(
+            {
+                "estimates": json.loads(match.group("estimates")),
+                "unit": json.loads(match.group("unit")),
+                "answer": json.loads(match.group("answer")),
+            }
+        )
     for shot in answered["questions"]:
         scripts = inline_scripts(shot["reveal"])
         match = REVEAL_SCRIPT.fullmatch(scripts[0]) if len(scripts) == 1 else None
@@ -783,7 +941,10 @@ def main() -> None:
     games.clear()
     if len(questions) != len(DEMO_QUESTIONS):
         fail("the demo quiz did not parse into four questions")
-    crowd = [simulated_room(q, s, seed=1900 + i) for i, (q, s) in enumerate(zip(questions, crowd_sigmas, strict=True))]
+    crowd = [
+        simulated_room(q, s, seed=1900 + i)
+        for i, (q, s) in enumerate(zip(questions, crowd_sigmas, strict=True))
+    ]
 
     clean = play(with_answers=False, crowd=crowd)
     answered = play(with_answers=True, crowd=crowd)
@@ -804,14 +965,33 @@ def main() -> None:
     messages: dict[str, str] = {}
     for qi, (question, meta) in enumerate(zip(questions, DEMO_QUESTIONS, strict=True)):
         empty, done = clean["questions"][qi], answered["questions"][qi]
-        screen_hooks = ['id="participant-countdown"', "data-deadline=", "data-server-now=",
-                        'id="estimate-form"', 'id="estimate-mu"', 'id="estimate-sigma"', 'id="submit-btn"']
-        check_fragment("answer screen", empty["active"], screen_hooks + ['data-answered="false"'])
-        check_fragment("saved answer screen", done["saved"],
-                       screen_hooks + ['data-answered="true"', 'value="7770001"', 'value="7.25"'])
-        check_fragment("reveal", done["reveal"],
-                       ['data-testid="own-estimate"', 'data-testid="own-points"', 'id="participant-reveal-chart"'])
-        check_fragment("reveal without an answer", empty["reveal"], ['id="participant-reveal-chart"'])
+        screen_hooks = [
+            'id="participant-countdown"',
+            "data-deadline=",
+            "data-server-now=",
+            'id="estimate-form"',
+            'id="estimate-mu"',
+            'id="estimate-sigma"',
+            'id="submit-btn"',
+        ]
+        check_fragment("answer screen", empty["active"], [*screen_hooks, 'data-answered="false"'])
+        check_fragment(
+            "saved answer screen",
+            done["saved"],
+            [*screen_hooks, 'data-answered="true"', 'value="7770001"', 'value="7.25"'],
+        )
+        check_fragment(
+            "reveal",
+            done["reveal"],
+            [
+                'data-testid="own-estimate"',
+                'data-testid="own-points"',
+                'id="participant-reveal-chart"',
+            ],
+        )
+        check_fragment(
+            "reveal without an answer", empty["reveal"], ['id="participant-reveal-chart"']
+        )
         if 'data-testid="own-estimate"' in empty["reveal"]:
             fail("the reveal for a player without an answer shows an estimate")
         if question.practice != ('data-testid="practice-panel"' in done["reveal"]):
@@ -823,19 +1003,23 @@ def main() -> None:
             template(f"q{qi}-reveal-none", empty["reveal"]),
         ]
         if len(charts[qi]["estimates"]) != CROWD_SIZE:
-            fail(f"expected {CROWD_SIZE} simulated answers on question {qi}, the app wrote {len(charts[qi]['estimates'])}")
+            fail(
+                f"expected {CROWD_SIZE} simulated answers on question {qi}, the app wrote {len(charts[qi]['estimates'])}"
+            )
         for name, text in empty["refusals"].items():
             if messages.setdefault(name, text) != text:
                 fail(f"the refusal {name} is worded differently on different questions")
-        data_questions.append({
-            "key": meta["key"],
-            "practice": question.practice,
-            "dist": "lognormal" if question.distribution == LOGNORMAL else "normal",
-            "answer": charts[qi]["answer"],
-            "unit": charts[qi]["unit"],
-            "scale": question.scale,
-            "crowd": charts[qi]["estimates"],
-        })
+        data_questions.append(
+            {
+                "key": meta["key"],
+                "practice": question.practice,
+                "dist": "lognormal" if question.distribution == LOGNORMAL else "normal",
+                "answer": charts[qi]["answer"],
+                "unit": charts[qi]["unit"],
+                "scale": question.scale,
+                "crowd": charts[qi]["estimates"],
+            }
+        )
 
     # One rendered practice panel for each of its four sentences.
     practice_index = next(i for i, q in enumerate(questions) if q.practice)
@@ -845,7 +1029,9 @@ def main() -> None:
             panels.setdefault(probe["panel"]["verdict"], probe["fragment"])
     if set(panels) != set(VERDICTS.values()):
         fail(f"the probes did not produce every practice panel sentence: got {sorted(panels)}")
-    templates += [template(f"practice-{verdict}", fragment) for verdict, fragment in sorted(panels.items())]
+    templates += [
+        template(f"practice-{verdict}", fragment) for verdict, fragment in sorted(panels.items())
+    ]
 
     coaching = parse_html(clean["questions"][practice_index]["active"]).find(data_testid="coaching")
     if coaching is None:
@@ -854,7 +1040,9 @@ def main() -> None:
     # The scoring example in the form, worked out by the app's own scoring.
     sample = next(q for q in questions if "Intel 4004" in q.text)
     low = crps_to_points(crps_estimate(LOGNORMAL, 1.0, 1.1, sample.answer), sample.scale)
-    high = crps_to_points(crps_estimate(LOGNORMAL, 10 * sample.answer, 3.0, sample.answer), sample.scale)
+    high = crps_to_points(
+        crps_estimate(LOGNORMAL, 10 * sample.answer, 3.0, sample.answer), sample.scale
+    )
 
     chooser = "\n".join(
         f'            <button type="button" class="pick" id="pick-{meta["key"]}" data-question="{qi}">'
@@ -888,7 +1076,9 @@ def main() -> None:
         "TAILWIND_SRC": html.escape(parts["tailwind"], quote=True),
         "HTMX_SRC": html.escape(parts["htmx"], quote=True),
         "APP_STYLES": styles,
-        "STATIC_SCRIPTS": "\n".join(f'    <script src="{name}"></script>' for name in parts["static"]),
+        "STATIC_SCRIPTS": "\n".join(
+            f'    <script src="{name}"></script>' for name in parts["static"]
+        ),
         "CHOOSER": chooser,
         "SCREEN_CLASS": html.escape(parts["screen_class"], quote=True),
         "MAIN_OPEN": parts["main_open"],
@@ -927,15 +1117,22 @@ def main() -> None:
     for name in parts["static"]:
         source = app_module.STATIC_DIR / name
         shutil.copyfile(source, DIST / name)
-        if hashlib.sha256(source.read_bytes()).digest() != hashlib.sha256((DIST / name).read_bytes()).digest():
+        if (
+            hashlib.sha256(source.read_bytes()).digest()
+            != hashlib.sha256((DIST / name).read_bytes()).digest()
+        ):
             fail(f"{name} was not copied intact")
 
     print(f"crps.js: {crps_report}")
     print(f"app-port.js: {port_report}")
-    print(f"low-guess example: 1 x/ 1.1 scores {low:.1f}, {10 * sample.answer:.0f} x/ 3 scores {high:.1f}")
+    print(
+        f"low-guess example: 1 x/ 1.1 scores {low:.1f}, {10 * sample.answer:.0f} x/ 3 scores {high:.1f}"
+    )
     size = sum(f.stat().st_size for f in DIST.iterdir())
-    print(f"wrote {DIST.relative_to(REPO)}/ ({len(list(DIST.iterdir()))} files, {size / 1024:.0f} KB) "
-          f"from commit {data['build']['commit']}")
+    print(
+        f"wrote {DIST.relative_to(REPO)}/ ({len(list(DIST.iterdir()))} files, {size / 1024:.0f} KB) "
+        f"from commit {data['build']['commit']}"
+    )
 
 
 if __name__ == "__main__":
