@@ -381,7 +381,7 @@ function renderTally() {
   const bar = el("i");
   bar.style.width = `${Math.min(100, (100 * counts.verified) / target)}%`;
   tally.append(
-    el("span", {}, el("b", { text: String(counts.verified) }), ` of ${target} passed the independent check`),
+    el("span", {}, el("b", { text: String(counts.verified) }), ` passed the independent check (target ${target})`),
     el("span", {}, el("b", { text: String(state.bank.length) }), " written"),
     el("span", {}, el("b", { text: String(counts.failed) }), " failed"),
     el("span", { class: "bar", role: "img", "aria-label": `${counts.verified} of ${target} verified` }, bar));
