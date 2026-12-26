@@ -205,7 +205,16 @@ def _blind(q: dict) -> dict:
     return seen
 
 
+def _stale(bank: Bank, kind: str, name: str, q: dict) -> bool:
+    """True when the question was repaired after this packet was cut: its answers are void."""
+    path = bank.work / f"{kind}-{name}-revs.json"
+    revs = (_load_json(path) or {}) if path.exists() else {}
+    return revs.get(q["id"], q["rev"]) != q["rev"]
+
+
 def _needs_check(q: dict) -> bool:
+    if q.get("sent_rev") == q["rev"]:
+        return False  # already in a packet that has not been graded yet
     return q["status"] == "draft" and not any(c["rev"] == q["rev"] for c in q["checks"])
 
 
@@ -224,6 +233,8 @@ def _write_packets(bank: Bank, kind: str, name: str, questions: list[dict], size
     index = bank.work / f"{kind}-{name}.json"
     index.parent.mkdir(parents=True, exist_ok=True)
     index.write_text(json.dumps([str(p) for p in paths], indent=1))
+    revs = bank.work / f"{kind}-{name}-revs.json"
+    revs.write_text(json.dumps({q["id"]: q["rev"] for q in questions}))
     for path in paths:
         print(path)
 
@@ -234,6 +245,9 @@ def cmd_packets(bank: Bank, args) -> None:
     else:
         todo = [q for q in bank.questions.values() if _needs_check(q)]
     _write_packets(bank, "check", args.round, todo, args.size, Path(args.out))
+    for q in todo:
+        q["sent_rev"] = q["rev"]
+    bank.save()
 
 
 def _material(q: dict) -> float:
@@ -252,6 +266,9 @@ def cmd_grade(bank: Bank, args) -> None:
         for result in results:
             q = bank.questions.get(result.get("id"))
             if q is None or any(c["round"] == args.round for c in q["checks"]):
+                continue
+            if _stale(bank, "check", args.round, q):
+                tally["stale (repaired since)"] += 1
                 continue
             value = result.get("answer")
             verdict = result.get("verdict", "cannot_determine")
@@ -295,6 +312,56 @@ def cmd_failures(bank: Bank, args) -> None:
     print(f"{len(failed)} failed questions")
 
 
+def cmd_existing(bank: Bank, args) -> None:
+    """Write _work/existing.md: every question text so far, so writers do not repeat them."""
+    by_theme: dict[str, list[str]] = {}
+    seen = set()
+    for q in bank.questions.values():
+        if q["status"] != "dropped":
+            by_theme.setdefault(q["theme"], []).append(q["question"])
+            seen.add(q["id"])
+    for draft in sorted((bank.work / "drafts").glob("*.json")):
+        try:
+            items = json.loads(draft.read_text())
+        except json.JSONDecodeError:
+            continue  # a writer is in the middle of saving it
+        for item in items:
+            if isinstance(item, dict) and item.get("id") not in seen and item.get("question"):
+                by_theme.setdefault(item.get("theme", "?"), []).append(item["question"])
+    lines = ["# What the bank already asks (do not repeat these or close variants)", ""]
+    for theme in sorted(by_theme):
+        lines += [f"## {theme}", *(f"- {text}" for text in by_theme[theme]), ""]
+    (bank.work / "existing.md").write_text("\n".join(lines))
+    print({theme: len(texts) for theme, texts in sorted(by_theme.items())})
+
+
+def cmd_remarks(bank: Bank, args) -> None:
+    """Write what an editor needs: passed questions whose checker still had a remark."""
+    rows = []
+    for q in bank.questions.values():
+        current = [c for c in q["checks"] if c["rev"] == q["rev"]]
+        if q["status"] != "verified" or not current or q.get("remarks_seen") == q["rev"]:
+            continue
+        last = current[-1]
+        if last["wording"] or last["ambiguity"]:
+            rows.append({
+                **{k: q[k] for k in ("id", "intro", "question", "answer", "unit", "factoid",
+                                     "tolerance", "source", "evidence", "notes")},
+                "checker_answer": last["answer"],
+                "checker_wording": last["wording"],
+                "checker_ambiguity": last["ambiguity"],
+            })
+            q["remarks_seen"] = q["rev"]
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    for start in range(0, len(rows), args.size):
+        path = out / f"remarks-{args.name}-{start // args.size + 1:02d}.json"
+        path.write_text(json.dumps(rows[start : start + args.size], indent=1, ensure_ascii=False))
+        print(path)
+    bank.save()
+    print(f"{len(rows)} verified questions with checker remarks")
+
+
 def cmd_repair(bank: Bank, args) -> None:
     """Apply an adjudicator's decisions: {"id", "action": "fix"|"drop"|"uphold", ...fields}."""
     tally: Counter[str] = Counter()
@@ -323,10 +390,15 @@ def cmd_repair(bank: Bank, args) -> None:
                 for name, value in changed.items():
                     q[name] = _one_line(value) if isinstance(value, str) else value
                 q["answer"] = float(q["answer"])
-                if action == "fix" or changed:
-                    q["rev"] += 1
-                    q["panel"] = []  # the text changed: the room must answer again
+                shown = {"question", "intro", "unit", "answer"} & changed.keys()
+                q["rev"] += 1  # a fresh checker looks at it again, upheld or fixed
+                if shown:
+                    q["panel"] = []  # what players see changed: the room must answer again
                     q["sigma"] = q["scale"] = None
+                else:
+                    for estimate in q["panel"]:
+                        if estimate["rev"] == q["rev"] - 1:
+                            estimate["rev"] = q["rev"]
                 q["status"] = "draft"
             else:
                 continue
@@ -347,7 +419,7 @@ def cmd_panel(bank: Bank, args) -> None:
                     q = bank.questions.get(item.get("id"))
                     mu, sigma = item.get("mu"), item.get("sigma")
                     ok = all(isinstance(v, (int, float)) and math.isfinite(v) for v in (mu, sigma))
-                    if q is None or not ok or sigma <= 0:
+                    if q is None or not ok or sigma <= 0 or _stale(bank, "panel", args.name, q):
                         continue
                     entry = {"who": path.stem, "rev": q["rev"], "mu": mu, "sigma": sigma}
                     fun = item.get("fun")
@@ -361,7 +433,10 @@ def cmd_panel(bank: Bank, args) -> None:
     todo = [
         q for q in bank.questions.values()
         if q["status"] in ("draft", "verified")
-        and sum(p["rev"] == q["rev"] for p in q["panel"]) < args.want
+        and (
+            sum(p["rev"] == q["rev"] for p in q["panel"]) < args.want
+            or (args.need_fun and not any("fun" in p for p in q["panel"] if p["rev"] == q["rev"]))
+        )
     ]
     _write_packets(bank, "panel", args.name, todo, args.size, Path(args.out))
 
@@ -568,6 +643,15 @@ def main() -> None:
     p.add_argument("--out", required=True)
     p.set_defaults(run=cmd_failures)
 
+    p = sub.add_parser("existing", help=cmd_existing.__doc__)
+    p.set_defaults(run=cmd_existing)
+
+    p = sub.add_parser("remarks", help=cmd_remarks.__doc__)
+    p.add_argument("--name", required=True)
+    p.add_argument("--size", type=int, default=25)
+    p.add_argument("--out", required=True)
+    p.set_defaults(run=cmd_remarks)
+
     p = sub.add_parser("repair")
     p.add_argument("repairs", nargs="+")
     p.set_defaults(run=cmd_repair)
@@ -578,6 +662,8 @@ def main() -> None:
     p.add_argument("--want", type=int, default=3, help="estimates wanted per question")
     p.add_argument("--out", help="folder outside the bank for blind packets")
     p.add_argument("--read", action="store_true", help="read estimates back instead")
+    p.add_argument("--need-fun", action="store_true",
+                   help="also include questions whose panel gave no appeal rating")
     p.set_defaults(run=cmd_panel)
 
     for name, func in (("scale", cmd_scale), ("build", cmd_build), ("stats", cmd_stats)):
