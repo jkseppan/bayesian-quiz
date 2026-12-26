@@ -56,7 +56,8 @@ def question_from_block(block: QuizBlock) -> Question:
             raise ValueError(f"Bad number for Scale: {fields['scale']!r} in {where}") from None
     distribution = NORMAL
     if "distribution" in fields:
-        distribution = _DISTRIBUTION_NAMES.get(re.sub(r"[\s_-]+", "", fields["distribution"].lower()))
+        name = re.sub(r"[\s_-]+", "", fields["distribution"].lower())
+        distribution = _DISTRIBUTION_NAMES.get(name)
         if distribution is None:
             raise ValueError(
                 f"Bad Distribution: {fields['distribution']!r} in {where}"
