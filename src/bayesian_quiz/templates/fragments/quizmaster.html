@@ -24,8 +24,8 @@
     {% elif game.phase.value == "intro" %}
     {% from "fragments/intro_shared.html" import intro_slides %}
     <h2 class="text-lg font-semibold mb-2">Intro &mdash; Slide {{ game.intro_slide + 1 }}/{{ game.intro_slide_count }}</h2>
-    <p class="text-slate-100 text-xl font-semibold mb-2" data-testid="intro-title">{{ intro_slides[game.intro_slide].title }}</p>
-    <p class="text-slate-300 mb-4" data-testid="intro-cue">{{ intro_slides[game.intro_slide].cue }}{% if game.intro_slide == game.intro_slide_count - 1 and game.questions and game.questions[0].practice %} Up next: a practice round that does not count; afterwards the phones show each guess at half and double the width.{% endif %}</p>
+    <p class="text-slate-100 text-xl font-semibold mb-2" data-testid="intro-title">{{ intro_slides[game.intro_slide_name].title }}</p>
+    <p class="text-slate-300 mb-4" data-testid="intro-cue">{{ intro_slides[game.intro_slide_name].cue }}{% if game.intro_slide_name == "play" and game.questions and game.questions[0].practice %} Up next: a practice round that does not count; afterwards the phones show each guess at half and double the width.{% endif %}</p>
     <p class="text-slate-400 text-sm">Players can still join. The projector and the phones show this slide.</p>
 
     {% elif game.phase.value == "question_intro" %}
@@ -112,7 +112,7 @@
     class="w-full py-4 bg-indigo-600 hover:bg-indigo-700 rounded-xl text-lg font-semibold transition-colors shrink-0"
 >
     {% if game.phase.value == "lobby" %}
-        Show CRPS Intro
+        Show Intro
     {% elif game.phase.value == "intro" %}
         {% if game.intro_slide < game.intro_slide_count - 1 %}Next Slide &rarr;{% else %}Start Quiz{% endif %}
     {% elif game.phase.value == "question_intro" %}

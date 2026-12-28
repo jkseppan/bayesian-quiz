@@ -45,8 +45,9 @@
 {% elif game.phase.value == "intro" %}
 <!-- Intro slides, in step with the projector. Titles, examples and the curve
      drawing are shared: see fragments/intro_shared.html. No script here. -->
-{% from "fragments/intro_shared.html" import intro_slides, intro_question, intro_answer, intro_guesses, intro_widths, intro_arrows, intro_curve %}
-{% set slide = intro_slides[game.intro_slide] %}
+{% from "fragments/intro_shared.html" import intro_slides, intro_question, intro_answer, intro_guesses, intro_widths, intro_other, intro_arrows, intro_curve %}
+{% set intro_name = game.intro_slide_name %}
+{% set slide = intro_slides[intro_name] %}
 {% set soft = "text-slate-600 dark:text-slate-300" %}
 {% set number = "font-mono font-semibold text-indigo-600 dark:text-indigo-300 whitespace-nowrap" %}
 {# The example answer screen: drawn like the real one, but it is a picture, so nothing in it can be tapped. #}
@@ -64,7 +65,7 @@
     </div>
     <h2 class="text-[22px] font-bold leading-tight mb-2">{{ slide.title }}</h2>
 
-{% if game.intro_slide == 0 %}
+{% if intro_name == "phrase" %}
     <p class="text-sm {{ soft }} mb-2">Two numbers, read as one phrase.</p>
     <div class="{{ example }}">
         <p class="{{ example_tag }}">Example: fairly sure</p>
@@ -99,7 +100,7 @@
         <p class="text-sm text-center mt-1">68% chance between <b class="{{ number }}">20</b> and <b class="{{ number }}">50</b></p>
     </div>
 
-{% elif game.intro_slide == 1 %}
+{% elif intro_name == "scoring" %}
     {% set tones = {"emerald": "text-emerald-700 dark:text-emerald-400", "amber": "text-amber-700 dark:text-amber-400", "red": "text-red-700 dark:text-red-400"} %}
     <p class="text-sm {{ soft }} mb-3">Say the jar holds <b class="font-mono font-semibold text-emerald-700 dark:text-emerald-400">{{ intro_answer }}</b> jelly beans. Watch the points.</p>
     <div class="space-y-2">
@@ -121,7 +122,7 @@
     <p class="text-sm mt-2">Every question is worth <strong>0 to 100 points</strong>.</p>
     <p class="font-mono text-xs {{ soft }} mt-1">points = 100 &middot; e<sup>&minus;CRPS / scale</sup></p>
 
-{% elif game.intro_slide == 2 %}
+{% elif intro_name == "factor" %}
     <p class="text-sm {{ soft }} mb-3">For answers that could be hundreds or millions. Your screen then shows <b class="font-mono text-slate-900 dark:text-slate-50">&times;&divide;</b> in place of <b class="font-mono text-slate-900 dark:text-slate-50">&plusmn;</b>.</p>
     <div class="{{ example }}">
         <p class="{{ example_tag }}">Example</p>
@@ -148,27 +149,27 @@
     </div>
     <p class="text-sm mt-3">Is the answer <b class="font-mono font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">500</b> or <b class="font-mono font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">50&thinsp;000</b>? Ten times too high costs exactly as much as ten times too low.</p>
 
-{% elif game.intro_slide == 3 %}
+{% elif intro_name == "play" %}
     {% set practice_first = game.questions and game.questions[0].practice %}
     <div class="space-y-2 mt-2">
-        <div class="card border rounded-xl px-3 py-2 flex items-center gap-3">
+        <div class="card border rounded-xl px-3 py-1.5 flex items-center gap-3">
             <span class="text-2xl leading-none shrink-0 w-7 text-center" aria-hidden="true">&#9201;</span>
             <p class="text-sm"><strong>30 seconds</strong> per question. Speed is not scored.</p>
         </div>
-        <div class="card border rounded-xl px-3 py-2 flex items-center gap-3">
+        <div class="card border rounded-xl px-3 py-1.5 flex items-center gap-3">
             <span class="text-2xl leading-none shrink-0 w-7 text-center" aria-hidden="true">&#9999;&#65039;</span>
             <p class="text-sm"><strong>Change your answer</strong> until the timer ends. Your latest edits are sent automatically.</p>
         </div>
-        <div class="card border rounded-xl px-3 py-2 flex items-center gap-3">
+        <div class="card border rounded-xl px-3 py-1.5 flex items-center gap-3">
             <span class="text-2xl leading-none shrink-0 w-7 text-center" aria-hidden="true">&#129302;</span>
             <p class="text-sm">Please don't use AI assistants.</p>
         </div>
     </div>
     {% if practice_first %}
-    <div class="card border !border-amber-400 dark:!border-amber-500 rounded-xl p-3 mt-2" data-testid="intro-practice">
+    <div class="card border !border-amber-400 dark:!border-amber-500 rounded-xl px-3 py-2.5 mt-2" data-testid="intro-practice">
         <p class="text-[11px] uppercase tracking-widest font-semibold text-amber-700 dark:text-amber-400 mb-1">Up next, on this screen</p>
         <p class="text-lg font-bold leading-tight">A practice round <span class="block text-amber-700 dark:text-amber-400">It does not count.</span></p>
-        <p class="text-sm {{ soft }} mt-1 mb-1">Afterwards you see your guess at half and double the width. Here the jar held {{ intro_answer }}:</p>
+        <p class="text-sm {{ soft }} mt-1 mb-1">Afterwards you see your guess at half and double the width:</p>
         {% for row in intro_widths %}
         <div class="flex items-center gap-2 px-2 py-1 rounded-lg {% if row.best %}ring-2 ring-emerald-500{% endif %}">
             <p class="flex-1 min-w-0 text-sm font-semibold leading-tight">{{ row.label }}{% if row.best %} <span class="text-xs text-emerald-700 dark:text-emerald-400">best</span>{% endif %}</p>
@@ -176,6 +177,7 @@
             <p class="font-mono text-sm font-semibold text-indigo-600 dark:text-indigo-300 w-[4.5rem] text-right whitespace-nowrap">{{ row.points }} pts</p>
         </div>
         {% endfor %}
+        <p class="text-sm {{ soft }} mt-1">Here the jar held {{ intro_answer }}. Had it held {{ intro_other.answer }}, half as wide would have scored best.</p>
     </div>
     {% endif %}
 {% endif %}

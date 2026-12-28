@@ -8,16 +8,18 @@
     The points are real: tests/test_intro_slides.py recomputes them with the scoring
     code (a normal question with the answer below and Scale 10). -#}
 
-{%- set intro_slides = [
-    {"title": "Every answer: a best guess, give or take",
+{#- Keyed by the slide names in state.py (INTRO_SLIDES), which also sets their order
+    and leaves "factor" out of a quiz that has no log-normal question. -#}
+{%- set intro_slides = {
+    "phrase": {"title": "Every answer: a best guess, give or take",
      "cue": "Example: jelly beans in a jar. Two numbers, read as one phrase: 35 give or take 5. The shaded part of the curve is the 68% range. Unsure? Wider. Sure? Narrower."},
-    {"title": "Narrow pays, if you are right",
+    "scoring": {"title": "Narrow pays, if you are right",
      "cue": "Say the jar holds 42. Narrow and right scores most, narrow and wrong scores worst, wide is safe but modest. 0 to 100 points per question."},
-    {"title": "Some questions are “times or divide by”",
+    "factor": {"title": "Some questions are “times or divide by”",
      "cue": "For answers that could be hundreds or millions. 5000 times or divide by 3 means 1670 to 15 000. Ten times too high costs the same as ten times too low."},
-    {"title": "How to play",
+    "play": {"title": "How to play",
      "cue": "30 seconds per question, speed is not scored. Answers can be changed until the timer ends; the latest edits are sent automatically. No AI assistants."},
-] -%}
+} -%}
 
 {#- One invented question runs through the slides: its answer, and three ways to guess it. -#}
 {%- set intro_question = "How many jelly beans are in the jar?" -%}
@@ -28,12 +30,15 @@
     {"label": "Narrow and wrong", "mu": 25, "sigma": 5, "points": 24, "tone": "red"},
 ] -%}
 
-{#- The practice reveal's panel for the guess 35 ± 5: the same guess at half and double the width. -#}
+{#- The practice reveal's panel for the guess 35 ± 5: the same guess at half and double the width.
+    With the jar at 42 the wider guess scores best. intro_other is the other side of the lesson:
+    an answer close to the guess, where the narrower one would have. -#}
 {%- set intro_widths = [
     {"label": "Half as wide", "sigma": "2.5", "points": "57.2", "best": false},
     {"label": "Your answer", "sigma": "5", "points": "63.5", "best": false},
     {"label": "Twice as wide", "sigma": "10", "points": "65.6", "best": true},
 ] -%}
+{%- set intro_other = {"answer": 37} -%}
 
 {#- The phone's narrower / wider arrows (as on the answer screen). -#}
 {%- macro intro_arrows(kind) -%}

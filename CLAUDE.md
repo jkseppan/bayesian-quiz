@@ -75,7 +75,7 @@ LOBBY → INTRO → [QUESTION_INTRO →] QUESTION_ACTIVE → SHOW_DISTRIBUTION �
 ```
 
 1. **LOBBY**: QR code displayed, players join, quizmaster waits for enough players
-2. **INTRO**: 5 slides explaining CRPS scoring (skippable)
+2. **INTRO**: 4 slides (skippable): the answer phrase (best guess ± give or take), how width affects points, "times or divide by" questions, and how to play with the practice round. A quiz with no log-normal question skips the third, so it has 3
 3. **QUESTION_INTRO** (optional): If the question has an `Intro` field, show context on projector before timer starts
 4. **QUESTION_ACTIVE**: Question displayed, 30-second countdown; players submit estimates; 3-second grace period after timer expires
 5. **SHOW_DISTRIBUTION**: Timer ended, show aggregate of all guesses (correct answer still hidden)
@@ -215,6 +215,7 @@ src/bayesian_quiz/
         ├── participant.html
         ├── projector.html
         ├── quizmaster.html
+        ├── intro_shared.html  # Intro slides: titles, host cues, examples, server-drawn curves
         └── nickname_arena.html
 
 quizzes/

@@ -2,10 +2,11 @@
 
 They teach the answer format before the first question: a best guess, give or
 take; what narrower and wider do to the points; "times or divide by" questions;
-and the practice round. Checked here: how many slides there are and in what
-order, that each one renders on all three pages, that a reload shows what the
-live swap built, that the example numbers are what the scoring code gives, and
-that no slide shows a quiz answer.
+and the practice round. A quiz with no log-normal question leaves the "times or
+divide by" slide out. Checked here, for both lengths: how many slides there are
+and in what order, that each one renders on all three pages, that a reload shows
+what the live swap built, that the example numbers are what the scoring code
+gives, and that no slide shows a quiz answer.
 """
 
 import base64
@@ -26,7 +27,7 @@ from bayesian_quiz.app import app, templates
 from bayesian_quiz.questions import parse_quiz_file
 from bayesian_quiz.scoring import points_estimate
 from bayesian_quiz.state import (
-    INTRO_SLIDE_COUNT,
+    INTRO_SLIDES,
     LOGNORMAL,
     NORMAL,
     GameManager,
@@ -40,12 +41,16 @@ AUTH = ("quizmaster", "test-password")
 BASIC = "Basic " + base64.b64encode(b"quizmaster:test-password").decode()
 QUIZZES = Path(__file__).resolve().parent.parent / "quizzes"
 
-# The slides in order, by the name each one carries on the projector.
+# The slides in order, by the name each one carries on the projector: for a quiz
+# with a log-normal question, and for one without.
 SLIDES = ["phrase", "scoring", "factor", "play"]
+SHORT = ["phrase", "scoring", "play"]
+DECKS = {"lognormal": SLIDES, "normal-only": SHORT}
+EVERY_SLIDE = [(deck, index) for deck, names in DECKS.items() for index in range(len(names))]
 
 # Titles, host cues and the worked examples, as the three fragments import them.
 SHARED = templates.env.get_template("fragments/intro_shared.html").module
-TITLES = [slide["title"] for slide in SHARED.intro_slides]
+TITLES = {name: slide["title"] for name, slide in SHARED.intro_slides.items()}
 
 # The sign between the two fields of a "times or divide by" question.
 TIMES_DIVIDE = "\u00d7\u00f7"
@@ -54,7 +59,7 @@ TIMES_DIVIDE = "\u00d7\u00f7"
 ANSWERS = [77.31, 613.57, 918273.0]
 
 
-def make_game(*, practice_first: bool = True) -> GameManager:
+def make_game(*, practice_first: bool = True, lognormal: bool = True) -> GameManager:
     questions = [
         Question(text="How heavy is the test anvil?", answer=ANSWERS[1], unit="kg", scale=100.0),
         Question(
@@ -62,7 +67,7 @@ def make_game(*, practice_first: bool = True) -> GameManager:
             answer=ANSWERS[2],
             unit="grains",
             scale=10.0,
-            distribution=LOGNORMAL,
+            distribution=LOGNORMAL if lognormal else NORMAL,
         ),
     ]
     if practice_first:
@@ -89,6 +94,12 @@ def _game():
 @pytest.fixture
 def client():
     return TestClient(app)
+
+
+def _deal(deck: str) -> list[str]:
+    """Put the quiz for this deck in play; the names of the slides it should show."""
+    games[SLUG] = make_game(lognormal=deck == "lognormal")
+    return DECKS[deck]
 
 
 def _join(client: TestClient, nickname: str = "Ada") -> str:
@@ -145,31 +156,58 @@ async def _show_slide(gm: GameManager, index: int) -> None:
 
 
 class TestCountAndOrder:
-    def test_the_count_is_the_number_of_slides_written(self):
-        assert len(SLIDES) == INTRO_SLIDE_COUNT
-        assert len(TITLES) == INTRO_SLIDE_COUNT
-        assert len(set(TITLES)) == INTRO_SLIDE_COUNT
-        assert INTRO_SLIDE_COUNT <= 5  # the host has a room waiting
+    def test_the_slides_written_are_the_slides_the_game_knows(self):
+        assert tuple(SLIDES) == INTRO_SLIDES
+        assert set(TITLES) == set(INTRO_SLIDES)
+        assert len(set(TITLES.values())) == len(INTRO_SLIDES)
+        assert len(INTRO_SLIDES) <= 5  # the host has a room waiting
+
+    @pytest.mark.parametrize("deck", DECKS)
+    def test_the_times_or_divide_slide_is_only_for_a_quiz_that_needs_it(self, deck: str):
+        names = _deal(deck)
+        state = games[SLUG].state
+        assert list(state.intro_slides) == names
+        assert state.intro_slide_count == len(names)
+        assert ("factor" in names) == any(q.distribution == LOGNORMAL for q in state.questions)
+
+    def test_one_log_normal_question_anywhere_is_enough(self):
+        normal = Question(text="How long is the test rope?", answer=ANSWERS[0], unit="m")
+        log = Question(
+            text="How many grains are in the test jar?", answer=ANSWERS[2], distribution=LOGNORMAL
+        )
+        practice = Question(
+            text="How many test pebbles?", answer=ANSWERS[1], distribution=LOGNORMAL, practice=True
+        )
+        assert GameManager([normal, normal, log]).state.intro_slides == INTRO_SLIDES
+        assert GameManager([practice, normal]).state.intro_slides == INTRO_SLIDES
+        assert list(GameManager([normal]).state.intro_slides) == SHORT
+        assert list(GameManager([]).state.intro_slides) == SHORT
 
     @pytest.mark.anyio
+    @pytest.mark.parametrize("deck", DECKS)
     async def test_advancing_shows_each_slide_in_order_then_the_first_question(
-        self, client: TestClient
+        self, client: TestClient, deck: str
     ):
+        names = _deal(deck)
         gm = games[SLUG]
         pid = _join(client)
         await gm.advance_phase()
-        for index, name in enumerate(SLIDES):
+        for index, name in enumerate(names):
             assert gm.state.phase == GamePhase.INTRO
             assert gm.state.intro_slide == index
+            assert gm.state.intro_slide_name == name
             shown = _fragments(client, pid)
             assert f'data-intro="{name}"' in shown["projector"]
             assert f'data-intro-slide="{index}"' in shown["projector"]
             for other in SLIDES:
                 if other != name:
                     assert f'data-intro="{other}"' not in shown["projector"]
-            assert f"{index + 1}/{INTRO_SLIDE_COUNT}" in _text(shown["phone"])
-            assert f"Slide {index + 1}/{INTRO_SLIDE_COUNT}" in _text(shown["host"])
-            last = index == INTRO_SLIDE_COUNT - 1
+            for page in ("projector", "phone", "host"):
+                assert f'data-screen="{gm.state.screen_key}"' in shown[page], page
+                assert gm.state.screen_key.endswith(f"-intro-0-{index}")
+            assert f"{index + 1}/{len(names)}" in _text(shown["phone"])
+            assert f"Slide {index + 1}/{len(names)}" in _text(shown["host"])
+            last = index == len(names) - 1
             assert ("Start Quiz" if last else "Next Slide") in _text(
                 shown["host"].split("Skip intro")[0]
             )
@@ -178,19 +216,47 @@ class TestCountAndOrder:
         assert gm.state.current_question_index == 0
         assert gm.state.intro_slide == 0
 
-    @pytest.mark.anyio
-    async def test_back_steps_one_slide_and_stops_at_the_first(self):
+    @pytest.mark.parametrize("deck", DECKS)
+    def test_the_host_clicks_through_with_the_buttons_on_the_panel(
+        self, client: TestClient, deck: str
+    ):
+        """Each click sends the slide it was drawn for, as the panel's button does."""
+        names = _deal(deck)
         gm = games[SLUG]
-        await _show_slide(gm, INTRO_SLIDE_COUNT - 1)
-        for index in range(INTRO_SLIDE_COUNT - 2, -1, -1):
+        assert "Show Intro" in _text(_get(client, "/fragments/quizmaster", host=True))
+        client.post(f"/api/advance?{SLUG}", data={"from_phase": "lobby"}, auth=AUTH)
+        for index, name in enumerate(names):
+            panel = _get(client, "/fragments/quizmaster", host=True)
+            assert TITLES[name] in _text(panel)
+            assert f'"from_slide": {index}' in panel
+            click = {"from_phase": "intro", "from_slide": str(index)}
+            reply = client.post(f"/api/advance?{SLUG}", data=click, auth=AUTH).json()
+            again = client.post(f"/api/advance?{SLUG}", data=click, auth=AUTH).json()  # stale
+            assert reply == again
+            last = index == len(names) - 1
+            assert reply == {"phase": "question_active" if last else "intro"}
+            assert gm.state.intro_slide == (0 if last else index + 1)
+        assert gm.state.current_question_index == 0
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("deck", DECKS)
+    async def test_back_steps_one_slide_and_stops_at_the_first(self, deck: str):
+        names = _deal(deck)
+        gm = games[SLUG]
+        await _show_slide(gm, len(names) - 1)
+        for index in range(len(names) - 2, -1, -1):
             await gm.back_slide()
             assert gm.state.intro_slide == index
+            assert gm.state.intro_slide_name == names[index]
         await gm.back_slide()
         assert gm.state.phase == GamePhase.INTRO
         assert gm.state.intro_slide == 0
 
-    @pytest.mark.parametrize("index", range(INTRO_SLIDE_COUNT))
-    def test_skip_intro_starts_the_quiz_from_any_slide(self, client: TestClient, index: int):
+    @pytest.mark.parametrize(("deck", "index"), EVERY_SLIDE)
+    def test_skip_intro_starts_the_quiz_from_any_slide(
+        self, client: TestClient, deck: str, index: int
+    ):
+        _deal(deck)
         gm = games[SLUG]
         assert client.post(f"/api/advance?{SLUG}", auth=AUTH).json() == {"phase": "intro"}
         for _ in range(index):
@@ -203,10 +269,14 @@ class TestCountAndOrder:
         assert gm.state.intro_slide == 0
         assert gm.state.current_question_index == 0
 
-    def test_a_stale_click_on_the_last_slide_does_not_skip_a_question(self, client: TestClient):
+    @pytest.mark.parametrize("deck", DECKS)
+    def test_a_stale_click_on_the_last_slide_does_not_skip_a_question(
+        self, client: TestClient, deck: str
+    ):
+        names = _deal(deck)
         gm = games[SLUG]
         client.post(f"/api/advance?{SLUG}", auth=AUTH)
-        last = INTRO_SLIDE_COUNT - 1
+        last = len(names) - 1
         for _ in range(last):
             client.post(f"/api/advance?{SLUG}", auth=AUTH)
         click = {"from_phase": "intro", "from_slide": str(last)}
@@ -215,23 +285,44 @@ class TestCountAndOrder:
         assert gm.state.phase == GamePhase.QUESTION_ACTIVE
         assert gm.state.current_question_index == 0
 
+    @pytest.mark.anyio
+    async def test_a_quiz_with_no_log_normal_question_never_mentions_the_factor(
+        self, client: TestClient
+    ):
+        names = _deal("normal-only")
+        gm = games[SLUG]
+        pid = _join(client)
+        await gm.advance_phase()
+        for _ in names:
+            for page, markup in _fragments(client, pid).items():
+                text = _text(markup)
+                assert "times or divide" not in text.lower(), page
+                assert TIMES_DIVIDE not in text, page
+            await gm.advance_phase()
+        assert gm.state.phase == GamePhase.QUESTION_ACTIVE
 
-@pytest.mark.parametrize("index", range(INTRO_SLIDE_COUNT))
+
+@pytest.mark.parametrize(("deck", "index"), EVERY_SLIDE)
 class TestEverySlideOnEveryPage:
     @pytest.mark.anyio
-    async def test_the_slide_renders_on_all_three_pages(self, client: TestClient, index: int):
+    async def test_the_slide_renders_on_all_three_pages(
+        self, client: TestClient, deck: str, index: int
+    ):
+        name = _deal(deck)[index]
         pid = _join(client)
         await _show_slide(games[SLUG], index)
         shown = _fragments(client, pid)
-        title = TITLES[index]
         for page in ("projector", "phone", "host"):
-            assert title in _text(shown[page]), page
-        assert _text(SHARED.intro_slides[index]["cue"]) in _text(shown["host"])
+            assert TITLES[name] in _text(shown[page]), page
+        assert _text(SHARED.intro_slides[name]["cue"]) in _text(shown["host"])
         assert "Players can still join" in shown["host"]
         assert "/api/qr?" in shown["projector"]  # late arrivals can still scan in
 
     @pytest.mark.anyio
-    async def test_a_reload_gets_the_markup_the_swap_got(self, client: TestClient, index: int):
+    async def test_a_reload_gets_the_markup_the_swap_got(
+        self, client: TestClient, deck: str, index: int
+    ):
+        _deal(deck)
         pid = _join(client)
         await _show_slide(games[SLUG], index)
         swapped = _fragments(client, pid)
@@ -240,8 +331,9 @@ class TestEverySlideOnEveryPage:
             assert swapped[page].strip() in reloaded[page], page
 
     @pytest.mark.anyio
-    async def test_no_script_runs_in_the_slide(self, client: TestClient, index: int):
+    async def test_no_script_runs_in_the_slide(self, client: TestClient, deck: str, index: int):
         # Curves are drawn on the server, so nothing can leak a timer or a listener.
+        _deal(deck)
         pid = _join(client)
         await _show_slide(games[SLUG], index)
         shown = _fragments(client, pid)
@@ -249,7 +341,8 @@ class TestEverySlideOnEveryPage:
             assert "<script" not in shown[page], page
 
     @pytest.mark.anyio
-    async def test_no_quiz_answer_is_on_the_slide(self, client: TestClient, index: int):
+    async def test_no_quiz_answer_is_on_the_slide(self, client: TestClient, deck: str, index: int):
+        _deal(deck)
         pid = _join(client)
         await _show_slide(games[SLUG], index)
         for page, markup in _fragments(client, pid).items():
@@ -259,9 +352,10 @@ class TestEverySlideOnEveryPage:
 
     @pytest.mark.anyio
     async def test_no_answer_of_a_shipped_quiz_is_among_the_examples(
-        self, client: TestClient, index: int
+        self, client: TestClient, deck: str, index: int
     ):
         """The examples are invented: none equals a real answer, exact or rounded."""
+        _deal(deck)
         pid = _join(client)
         await _show_slide(games[SLUG], index)
         on_slide = set().union(*(_numbers(m) for m in _fragments(client, pid).values()))
@@ -372,12 +466,24 @@ class TestWhatTheSlidesTeach:
             for row in rows:
                 assert f"35 ± {row['sigma']} {row['points']} pts" in text, page
         assert "a practice round that does not count" in _text(shown["host"])
+        # The other side of the lesson: had the answer been close, narrower would have won.
+        other = SHARED.intro_other
+        close = [
+            points_estimate(NORMAL, 35, float(row["sigma"]), other["answer"], 10.0) for row in rows
+        ]
+        assert close[0] == max(close)
+        note = f"held {other['answer']}, half as wide would have scored best"
+        assert note in _text(shown["projector"])
+        assert note in _text(shown["phone"])
 
     @pytest.mark.anyio
-    async def test_a_quiz_without_a_practice_round_does_not_promise_one(self, client: TestClient):
-        games[SLUG] = make_game(practice_first=False)
+    @pytest.mark.parametrize("deck", DECKS)
+    async def test_a_quiz_without_a_practice_round_does_not_promise_one(
+        self, client: TestClient, deck: str
+    ):
+        games[SLUG] = make_game(practice_first=False, lognormal=deck == "lognormal")
         pid = _join(client)
-        await _show_slide(games[SLUG], SLIDES.index("play"))
+        await _show_slide(games[SLUG], DECKS[deck].index("play"))
         shown = _fragments(client, pid)
         for page in ("projector", "phone"):
             assert "intro-practice" not in shown[page]
@@ -460,26 +566,30 @@ LAYOUT = """() => {
 CURVES = {"phrase": 2, "scoring": 3, "factor": 1, "play": 0}
 
 
-def _check_slide(page, index: int, *, projector: bool) -> None:
+def _check_slide(page, names: list[str], index: int, *, projector: bool) -> None:
     """Slide `index` is drawn, fits the screen, and a reload shows the same thing."""
     page.wait_for_function(ON_SLIDE, arg=index)
     layout = page.evaluate(LAYOUT)
     assert layout["scripts"] == 0
-    assert layout["curves"] == CURVES[SLIDES[index]]
+    assert layout["curves"] == CURVES[names[index]]
     assert layout["flat"] == 0
     assert layout["sideways"] <= 0
     assert layout["offscreen"] == []
     if projector:
         assert layout["below"] <= 0  # a projector cannot scroll
     live = page.inner_html("#main-content").strip()
-    assert TITLES[index] in _text(live)
+    assert TITLES[names[index]] in _text(live)
+    for other in set(TITLES) - {names[index]}:
+        assert TITLES[other] not in _text(live)
     page.reload()
     page.wait_for_function(ON_SLIDE, arg=index)
     assert page.inner_html("#main-content").strip() == live
 
 
+@pytest.mark.parametrize("deck", DECKS)
 @pytest.mark.parametrize("size", [(1280, 720), (1920, 1080)])
-def test_projector_slides_fit_and_look_the_same_live_and_reloaded(server, browser, size):
+def test_projector_slides_fit_and_look_the_same_live_and_reloaded(server, browser, size, deck):
+    names = _deal(deck)
     context = browser.new_context(viewport={"width": size[0], "height": size[1]})
     page = context.new_page()
     errors = []
@@ -488,21 +598,30 @@ def test_projector_slides_fit_and_look_the_same_live_and_reloaded(server, browse
         page.goto(f"{server}/projector?{SLUG}")
         page.wait_for_function("window._quizSSE.readyState === 1")
         _host(server, "/api/advance")
-        for index in range(INTRO_SLIDE_COUNT):
-            _check_slide(page, index, projector=True)
-            if index < INTRO_SLIDE_COUNT - 1:
+        for index in range(len(names)):
+            _check_slide(page, names, index, projector=True)
+            if index < len(names) - 1:
                 _host(server, "/api/advance")
         _host(server, "/api/back")  # and the swap in the other direction
-        _check_slide(page, INTRO_SLIDE_COUNT - 2, projector=True)
+        _check_slide(page, names, len(names) - 2, projector=True)
+        _host(server, "/api/advance")
+        page.wait_for_function(ON_SLIDE, arg=len(names) - 1)
+        _host(server, "/api/advance")  # past the last slide: the first question
+        page.wait_for_function(
+            "document.querySelector('#main-content [data-screen]')"
+            ".dataset.screen.includes('-question_active-0-')"
+        )
         assert errors == []
     finally:
         context.close()
 
 
+@pytest.mark.parametrize("deck", DECKS)
 @pytest.mark.parametrize(
     ("size", "scheme"), [((320, 568), "light"), ((390, 844), "dark")]
 )
-def test_phone_slides_fit_and_look_the_same_live_and_reloaded(server, browser, size, scheme):
+def test_phone_slides_fit_and_look_the_same_live_and_reloaded(server, browser, size, scheme, deck):
+    names = _deal(deck)
     context = browser.new_context(
         viewport={"width": size[0], "height": size[1]},
         has_touch=True,
@@ -518,12 +637,13 @@ def test_phone_slides_fit_and_look_the_same_live_and_reloaded(server, browser, s
         page.click('button[type="submit"]')
         page.wait_for_selector("text=Waiting for the quiz to start")
         _host(server, "/api/advance")
-        for index in range(INTRO_SLIDE_COUNT):
-            _check_slide(page, index, projector=False)
-            if index < INTRO_SLIDE_COUNT - 1:
+        for index in range(len(names)):
+            _check_slide(page, names, index, projector=False)
+            assert f"{index + 1}/{len(names)}" in page.inner_text("#main-content")
+            if index < len(names) - 1:
                 _host(server, "/api/advance")
         _host(server, "/api/back")
-        _check_slide(page, INTRO_SLIDE_COUNT - 2, projector=False)
+        _check_slide(page, names, len(names) - 2, projector=False)
         # The slides are pictures of the answer screen, not the screen: nothing to type in.
         assert page.locator("#main-content input, #main-content button").count() == 0
         assert errors == []

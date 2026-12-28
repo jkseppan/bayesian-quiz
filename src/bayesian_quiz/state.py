@@ -16,7 +16,9 @@ logger = logging.getLogger(__name__)
 
 QUESTION_DURATION_SECONDS = 30
 GRACE_PERIOD_SECONDS = 3
-INTRO_SLIDE_COUNT = 4
+# The intro slides by name, in the order they are shown. "factor" explains the
+# "times or divide by" answer and is left out when the quiz has no log-normal question.
+INTRO_SLIDES = ("phrase", "scoring", "factor", "play")
 _WHITESPACE_RUN = re.compile(r"\s+")
 
 # How a question's estimates are entered and scored
@@ -143,8 +145,21 @@ class GameState:
         return max(0, int(QUESTION_DURATION_SECONDS - elapsed))
 
     @property
+    def intro_slides(self) -> tuple[str, ...]:
+        """The names of the intro slides this quiz shows, in order."""
+        if any(q.distribution == LOGNORMAL for q in self.questions):
+            return INTRO_SLIDES
+        return tuple(name for name in INTRO_SLIDES if name != "factor")
+
+    @property
     def intro_slide_count(self) -> int:
-        return INTRO_SLIDE_COUNT
+        return len(self.intro_slides)
+
+    @property
+    def intro_slide_name(self) -> str:
+        """The intro slide on screen; intro_slide is its place in intro_slides."""
+        slides = self.intro_slides
+        return slides[min(self.intro_slide, len(slides) - 1)]
 
     @property
     def current_question(self) -> Question | None:
@@ -327,7 +342,7 @@ class GameManager:
     async def advance_phase(self) -> None:
         """Advance to the next phase in the quiz flow."""
         if self.state.phase == GamePhase.INTRO:
-            if self.state.intro_slide < INTRO_SLIDE_COUNT - 1:
+            if self.state.intro_slide < self.state.intro_slide_count - 1:
                 self.state.intro_slide += 1
                 await self.broadcast("phase_changed")
                 return

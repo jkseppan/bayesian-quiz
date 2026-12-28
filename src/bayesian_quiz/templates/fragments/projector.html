@@ -31,8 +31,9 @@
 {% elif game.phase.value == "intro" %}
 {# The intro slides. Titles, examples and the curve drawing are shared with the
    phone and host fragments: see fragments/intro_shared.html. No script here. #}
-{% from "fragments/intro_shared.html" import intro_slides, intro_question, intro_answer, intro_guesses, intro_widths, intro_arrows, intro_curve %}
-{% set slide = intro_slides[game.intro_slide] %}
+{% from "fragments/intro_shared.html" import intro_slides, intro_question, intro_answer, intro_guesses, intro_widths, intro_other, intro_arrows, intro_curve %}
+{% set intro_name = game.intro_slide_name %}
+{% set slide = intro_slides[intro_name] %}
 {% set backdrop = "flex-1 flex flex-col items-center justify-center px-[4vmin] py-[3vmin] text-center bg-gradient-to-br from-indigo-50 via-purple-50 to-cyan-50 text-slate-900" %}
 {% set kicker = "text-indigo-600 text-[2.5vmin] mb-[1vmin] uppercase tracking-widest font-medium" %}
 {% set headline = "font-bold bg-gradient-to-r from-indigo-600 via-purple-600 to-cyan-600 bg-clip-text text-transparent leading-tight" %}
@@ -43,8 +44,8 @@
 {% set phone_button = "inline-flex items-center justify-center gap-[1vmin] bg-indigo-100 text-indigo-900 rounded-[1.4vmin] px-[2.2vmin] py-[1.2vmin] text-[2.6vmin] font-semibold leading-none whitespace-nowrap" %}
 {% set number = "font-mono font-semibold text-indigo-600 whitespace-nowrap" %}
 
-{% if game.intro_slide == 0 %}
-<!-- Intro slide 0: the answer phrase, and what narrower and wider do to it -->
+{% if intro_name == "phrase" %}
+<!-- Intro slide "phrase": the answer phrase, and what narrower and wider do to it -->
 <div class="{{ backdrop }}" data-intro="phrase">
     <p class="{{ kicker }}">How this quiz works</p>
     <h2 class="{{ headline }} text-[6.4vmin]">{{ slide.title }}</h2>
@@ -79,8 +80,8 @@
     <p class="text-[4vmin] mt-[2.6vmin] text-slate-800">Unsure? Go <strong>wider</strong>. Sure? Go <strong>narrower</strong>.</p>
 </div>
 
-{% elif game.intro_slide == 1 %}
-<!-- Intro slide 1: three guesses at one answer, and what they score -->
+{% elif intro_name == "scoring" %}
+<!-- Intro slide "scoring": three guesses at one answer, and what they score -->
 {% set tones = {"emerald": "text-emerald-700", "amber": "text-amber-700", "red": "text-red-700"} %}
 <div class="{{ backdrop }}" data-intro="scoring">
     <!-- mx clears the fixed QR overlay in the top-right corner -->
@@ -109,8 +110,8 @@
     </div>
 </div>
 
-{% elif game.intro_slide == 2 %}
-<!-- Intro slide 2: "times or divide by" questions, on a log axis -->
+{% elif intro_name == "factor" %}
+<!-- Intro slide "factor": "times or divide by" questions, on a log axis (only in a quiz that has one) -->
 <div class="{{ backdrop }}" data-intro="factor">
     <h2 class="{{ headline }} text-[6vmin] mx-[14vmin]">{{ slide.title }}</h2>
     <p class="text-[3.3vmin] text-slate-700 mt-[0.6vmin] mb-[2.6vmin]">For answers that could be hundreds or millions. Your phone then shows <b class="font-mono font-semibold text-slate-900">&times;&divide;</b> in place of <b class="font-mono font-semibold text-slate-900">&plusmn;</b>.</p>
@@ -143,8 +144,8 @@
     </div>
 </div>
 
-{% elif game.intro_slide == 3 %}
-<!-- Intro slide 3: the rules, and the practice round that comes next -->
+{% elif intro_name == "play" %}
+<!-- Intro slide "play": the rules, and the practice round that comes next -->
 {% set practice_first = game.questions and game.questions[0].practice %}
 {% set rule = card ~ " flex items-center gap-[2.5vmin] px-[3vmin] py-[2.8vmin] text-left" %}
 {% set rule_icon = "text-[5vmin] shrink-0 leading-none w-[6.5vmin] text-center" %}
@@ -179,7 +180,7 @@
                 <p class="font-mono font-semibold text-[2.9vmin] text-indigo-600 w-[14vmin] text-right whitespace-nowrap">{{ row.points }} pts</p>
             </div>
             {% endfor %}
-            <p class="text-[2.4vmin] text-slate-600 leading-snug mt-[1.2vmin]">Here the jar held {{ intro_answer }}: further off than &plusmn; 5, so wider would have paid more.</p>
+            <p class="text-[2.4vmin] text-slate-600 leading-snug mt-[1.2vmin]">Here the jar held {{ intro_answer }}, so wider paid. Had it held {{ intro_other.answer }}, half as wide would have scored best.</p>
         </div>
         {% endif %}
     </div>
