@@ -60,7 +60,7 @@ def _fragment(client: TestClient, pid: str) -> str:
 
 class TestIntroSlides:
     @pytest.mark.anyio
-    async def test_slide_zero_mentions_mu_sigma(self, client: TestClient):
+    async def test_slide_zero_shows_the_answer_phrase(self, client: TestClient):
         gm = games[SLUG]
         _pid = _register(client, "Alice")
         await gm.advance_phase()  # LOBBY -> INTRO
@@ -68,10 +68,9 @@ class TestIntroSlides:
         assert gm.state.intro_slide == 0
 
         html = _fragment(client, _pid)
-        assert "Mean" in html
-        assert "Std. deviation" in html
-        assert "&#956;" in html or "μ" in html
-        assert "&#963;" in html or "σ" in html  # noqa: RUF001
+        assert "Your best guess" in html
+        assert "Give or take" in html
+        assert "68% chance between" in html
 
     @pytest.mark.anyio
     async def test_advancing_slide_changes_content(self, client: TestClient):
@@ -85,8 +84,8 @@ class TestIntroSlides:
         html_slide1 = _fragment(client, _pid)
 
         assert html_slide0 != html_slide1
-        assert "Ultimate Answer to Life" in html_slide1
-        assert "Ultimate Answer to Life" not in html_slide0
+        assert "Narrow pays" in html_slide1
+        assert "Narrow pays" not in html_slide0
 
 
 class TestQuestionActive:

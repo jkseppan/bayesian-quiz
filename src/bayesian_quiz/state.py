@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 QUESTION_DURATION_SECONDS = 30
 GRACE_PERIOD_SECONDS = 3
-INTRO_SLIDE_COUNT = 5
+INTRO_SLIDE_COUNT = 4
 _WHITESPACE_RUN = re.compile(r"\s+")
 
 # How a question's estimates are entered and scored

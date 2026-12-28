@@ -43,170 +43,141 @@
 </div>
 
 {% elif game.phase.value == "intro" %}
-<!-- Intro slides, mirrored for phones -->
-<div class="mt-4">
-    <div class="flex items-center justify-between mb-4">
-        <p class="text-xs uppercase tracking-widest text-indigo-500 font-medium">How this quiz works</p>
-        <p class="text-xs font-mono text-slate-400">{{ game.intro_slide + 1 }}/{{ game.intro_slide_count }}</p>
+<!-- Intro slides, in step with the projector. Titles, examples and the curve
+     drawing are shared: see fragments/intro_shared.html. No script here. -->
+{% from "fragments/intro_shared.html" import intro_slides, intro_question, intro_answer, intro_guesses, intro_widths, intro_arrows, intro_curve %}
+{% set slide = intro_slides[game.intro_slide] %}
+{% set soft = "text-slate-600 dark:text-slate-300" %}
+{% set number = "font-mono font-semibold text-indigo-600 dark:text-indigo-300 whitespace-nowrap" %}
+{# The example answer screen: drawn like the real one, but it is a picture, so nothing in it can be tapped. #}
+{% set example = "card border rounded-xl p-3 pointer-events-none select-none" %}
+{% set example_tag = "text-[11px] uppercase tracking-widest font-semibold text-purple-700 dark:text-purple-300 mb-1" %}
+{% set field_label = "text-[13px] leading-4 font-semibold" %}
+{% set field = "font-mono font-medium text-lg h-11 flex items-center justify-center rounded-xl border-[1.5px] border-slate-500 dark:border-slate-400 bg-white dark:bg-slate-800" %}
+{% set glyph = "text-lg font-semibold whitespace-nowrap " ~ soft %}
+{% set phone_button = "flex-1 h-9 inline-flex items-center justify-center gap-1 rounded-[10px] text-[13px] font-semibold whitespace-nowrap bg-indigo-100 text-indigo-900 dark:bg-indigo-900 dark:text-indigo-100" %}
+{% set pressed = "flex-1 h-9 inline-flex items-center justify-center gap-1 rounded-[10px] text-[13px] font-semibold whitespace-nowrap bg-indigo-700 text-white dark:bg-indigo-300 dark:text-indigo-950" %}
+<div class="mt-2" data-intro-slide="{{ game.intro_slide }}">
+    <div class="flex items-center justify-between mb-2">
+        <p class="text-xs uppercase tracking-widest text-indigo-600 dark:text-indigo-300 font-medium">How this quiz works</p>
+        <p class="text-xs font-mono {{ soft }}">{{ game.intro_slide + 1 }}/{{ game.intro_slide_count }}</p>
     </div>
+    <h2 class="text-[22px] font-bold leading-tight mb-2">{{ slide.title }}</h2>
 
 {% if game.intro_slide == 0 %}
-    <h2 class="text-2xl font-bold mb-4">Give your answer as a distribution</h2>
-    <div class="space-y-3">
-        <div class="card border rounded-xl p-4 flex items-start gap-3">
-            <span class="text-3xl text-indigo-500 font-mono leading-none">&#956;</span>
-            <div>
-                <p class="font-semibold">Mean</p>
-                <p class="text-sm text-slate-500">Your best estimate of the true value</p>
+    <p class="text-sm {{ soft }} mb-2">Two numbers, read as one phrase.</p>
+    <div class="{{ example }}">
+        <p class="{{ example_tag }}">Example: fairly sure</p>
+        <p class="text-[15px] leading-5 font-semibold mb-2">{{ intro_question }}</p>
+        <div class="grid grid-cols-[1fr_auto_1fr] items-center gap-x-1.5 gap-y-1">
+            <p class="{{ field_label }}">Your best guess</p>
+            <span></span>
+            <p class="{{ field_label }}">Give or take</p>
+            <p class="{{ field }}">35</p>
+            <p class="{{ glyph }}" aria-hidden="true">&plusmn;</p>
+            <p class="{{ field }}">5</p>
+        </div>
+        <div class="flex gap-1.5 mt-1.5">
+            <span class="{{ phone_button }}">{{ intro_arrows("narrower") }} narrower</span>
+            <span class="{{ phone_button }}">{{ intro_arrows("wider") }} wider</span>
+        </div>
+        <div class="mt-2">
+            {{ intro_curve(35, 5, 2, 68, "The curve for 35 give or take 5", w=360, h=96, font=15, stroke=2, dark=true,
+                           ticks=[(30, 30, false), (35, 35, true), (40, 40, false)]) }}
+        </div>
+        <p class="text-sm text-center mt-1">68% chance between <b class="{{ number }}">30</b> and <b class="{{ number }}">40</b></p>
+    </div>
+    <div class="{{ example }} mt-2">
+        <p class="{{ example_tag }}">Not so sure? Go wider</p>
+        <div class="flex items-center gap-3">
+            <p class="font-mono font-medium text-lg whitespace-nowrap">35 &plusmn; 15</p>
+            <div class="flex-1 min-w-0">
+                {{ intro_curve(35, 15, 2, 68, "The curve for 35 give or take 15", w=240, h=64, peak=1 / 3, font=15, stroke=2, dark=true,
+                               ticks=[(20, 20, false), (35, 35, true), (50, 50, false)]) }}
             </div>
         </div>
-        <div class="card border rounded-xl p-4 flex items-start gap-3">
-            <span class="text-3xl text-purple-500 font-mono leading-none">&#963;</span>
-            <div>
-                <p class="font-semibold">Std. deviation</p>
-                <p class="text-sm text-slate-500">How confident you are — smaller &sigma; means more confident</p>
-            </div>
-        </div>
-        <div class="card border rounded-xl p-4 flex items-start gap-3">
-            <span class="text-3xl leading-none">&#127919;</span>
-            <div>
-                <p class="font-semibold">Calibration wins</p>
-                <p class="text-sm text-slate-500">Right <em>and</em> confident scores highest. Wrong <em>and</em> confident is penalised.</p>
-            </div>
-        </div>
+        <p class="text-sm text-center mt-1">68% chance between <b class="{{ number }}">20</b> and <b class="{{ number }}">50</b></p>
     </div>
 
 {% elif game.intro_slide == 1 %}
-    <h2 class="text-xl font-bold mb-1">What is the Ultimate Answer to Life, The Universe, and Everything?</h2>
-    <p class="text-sm text-slate-500 mb-4 font-mono">answer = 42</p>
-    <div class="space-y-3">
-        <div class="card border rounded-xl p-4 flex items-center gap-3">
-            <div class="flex-1">
-                <p class="font-semibold text-emerald-600">Confident &amp; Correct</p>
-                <p class="font-mono text-sm text-slate-500">&mu;=42, &sigma;=1</p>
+    {% set tones = {"emerald": "text-emerald-700 dark:text-emerald-400", "amber": "text-amber-700 dark:text-amber-400", "red": "text-red-700 dark:text-red-400"} %}
+    <p class="text-sm {{ soft }} mb-3">Say the jar holds <b class="font-mono font-semibold text-emerald-700 dark:text-emerald-400">{{ intro_answer }}</b> jelly beans. Watch the points.</p>
+    <div class="space-y-2">
+        {% for g in intro_guesses %}
+        <div class="card border rounded-xl px-3 pt-2 pb-1">
+            <div class="flex items-center gap-3">
+                <div class="flex-1 min-w-0">
+                    <p class="text-sm font-semibold leading-tight {{ tones[g.tone] }}">{{ g.label }}</p>
+                    <p class="font-mono font-medium text-lg leading-tight whitespace-nowrap">{{ g.mu }} &plusmn; {{ g.sigma }}</p>
+                </div>
+                <p class="font-mono text-2xl font-semibold whitespace-nowrap {{ tones[g.tone] }}">{{ g.points }}<span class="text-sm"> pts</span></p>
             </div>
-            <p class="font-mono text-2xl font-bold text-emerald-600">98 pts</p>
+            {{ intro_curve(g.mu, g.sigma, -8, 78, "The curve for " ~ g.mu ~ " give or take " ~ g.sigma ~ ", and the answer " ~ intro_answer,
+                           w=360, h=72, peak=5 / g.sigma, font=15, stroke=2, dark=true,
+                           marks=[(intro_answer, intro_answer)]) }}
         </div>
-        <div class="card border rounded-xl p-4 flex items-center gap-3">
-            <div class="flex-1">
-                <p class="font-semibold text-amber-600">Uncertain &amp; Correct</p>
-                <p class="font-mono text-sm text-slate-500">&mu;=42, &sigma;=20</p>
-            </div>
-            <p class="font-mono text-2xl font-bold text-amber-600">63 pts</p>
-        </div>
-        <div class="card border rounded-xl p-4 flex items-center gap-3">
-            <div class="flex-1">
-                <p class="font-semibold text-red-600">Confident &amp; Wrong</p>
-                <p class="font-mono text-sm text-slate-500">&mu;=30, &sigma;=1</p>
-            </div>
-            <p class="font-mono text-2xl font-bold text-red-600">32 pts</p>
-        </div>
+        {% endfor %}
     </div>
+    <p class="text-sm mt-2">Every question is worth <strong>0 to 100 points</strong>.</p>
+    <p class="font-mono text-xs {{ soft }} mt-1">points = 100 &middot; e<sup>&minus;CRPS / scale</sup></p>
 
 {% elif game.intro_slide == 2 %}
-    <h2 class="text-2xl font-bold mb-1">Continuous Ranked Probability Score</h2>
-    <p class="text-sm text-indigo-500 mb-3">Lower CRPS = better prediction.</p>
-    <div class="card border rounded-xl p-4 mb-3 text-center">
-        <math display="block" style="font-size: 1.05rem">
-            <mi>CRPS</mi><mo stretchy="false">(</mo><mi>F</mi><mo>,</mo><mi>y</mi><mo stretchy="false">)</mo><mo>=</mo>
-            <msubsup><mo>&#8747;</mo><mrow><mo>&#8722;</mo><mi>&#8734;</mi></mrow><mi>&#8734;</mi></msubsup>
-            <msup>
-                <mrow><mo>(</mo><mi>F</mi><mo stretchy="false">(</mo><mi>x</mi><mo stretchy="false">)</mo><mo>&#8722;</mo><mi>&#120793;</mi><mo>[</mo><mi>x</mi><mo>&#8805;</mo><mi>y</mi><mo>]</mo><mo>)</mo></mrow>
-                <mn>2</mn>
-            </msup>
-            <mo>&#8202;</mo><mi>d</mi><mi>x</mi>
-        </math>
-        <p class="text-xs text-slate-500 mt-2">F = your Gaussian CDF, y = the true answer</p>
+    <p class="text-sm {{ soft }} mb-3">For answers that could be hundreds or millions. Your screen then shows <b class="font-mono text-slate-900 dark:text-slate-50">&times;&divide;</b> in place of <b class="font-mono text-slate-900 dark:text-slate-50">&plusmn;</b>.</p>
+    <div class="{{ example }}">
+        <p class="{{ example_tag }}">Example</p>
+        <div class="grid grid-cols-[1fr_auto_7.5rem] items-center gap-x-1.5 gap-y-1">
+            <p class="{{ field_label }}">Your best guess</p>
+            <span></span>
+            <p class="{{ field_label }}">Times or divide by</p>
+            <p class="{{ field }}">5000</p>
+            <p class="{{ glyph }}" aria-hidden="true">&times;&divide;</p>
+            <p class="{{ field }}">3</p>
+        </div>
+        <div class="flex gap-1.5 mt-1.5">
+            <span class="{{ phone_button }}">&times;&divide;2</span>
+            <span class="{{ pressed }}">&times;&divide;3</span>
+            <span class="{{ phone_button }}">&times;&divide;10</span>
+        </div>
+        <div class="mt-2">
+            {{ intro_curve(3.69897, 0.47712, 1.69897, 5.69897, "The curve for 5000 times or divide by 3, on an axis where each step is ten times more",
+                           w=360, h=124, font=15, stroke=2, dark=true,
+                           ticks=[(2, "100", false), (3, "1000", false), (4, "10&thinsp;000" | safe, false), (5, "100&thinsp;000" | safe, false)],
+                           marks=[(2.69897, "500"), (4.69897, "50&thinsp;000" | safe)]) }}
+        </div>
+        <p class="text-sm text-center mt-1">68% chance between <b class="{{ number }}">1670</b> and <b class="{{ number }}">15&thinsp;000</b></p>
     </div>
-    <div class="card border rounded-xl p-4">
-        <table class="w-full text-left border-collapse">
-            <thead>
-                <tr class="border-b border-slate-300 dark:border-slate-600">
-                    <th class="py-2 pr-2 text-xs text-slate-500 font-medium">Answer = 42</th>
-                    <th class="py-2 px-2 text-center">
-                        <span class="text-indigo-500 font-semibold text-sm">Confident</span>
-                        <span class="block font-mono text-slate-400 text-xs font-normal">&sigma; = 1</span>
-                    </th>
-                    <th class="py-2 pl-2 text-center">
-                        <span class="text-purple-500 font-semibold text-sm">Uncertain</span>
-                        <span class="block font-mono text-slate-400 text-xs font-normal">&sigma; = 20</span>
-                    </th>
-                </tr>
-            </thead>
-            <tbody>
-                <tr class="border-b border-slate-200 dark:border-slate-700">
-                    <td class="py-3 pr-2">
-                        <span class="text-sm font-semibold">Accurate</span>
-                        <span class="block font-mono text-xs text-slate-400">&mu; = 42</span>
-                    </td>
-                    <td class="py-3 px-2 text-center font-mono text-lg font-bold text-emerald-600">0.23</td>
-                    <td class="py-3 pl-2 text-center font-mono text-lg text-slate-500">4.67</td>
-                </tr>
-                <tr class="border-b border-slate-200 dark:border-slate-700">
-                    <td class="py-3 pr-2">
-                        <span class="text-sm font-semibold">Pretty good</span>
-                        <span class="block font-mono text-xs text-slate-400">&mu; = 40</span>
-                    </td>
-                    <td class="py-3 px-2 text-center font-mono text-lg">1.46</td>
-                    <td class="py-3 pl-2 text-center font-mono text-lg text-slate-500">4.75</td>
-                </tr>
-                <tr>
-                    <td class="py-3 pr-2">
-                        <span class="text-sm font-semibold">Inaccurate</span>
-                        <span class="block font-mono text-xs text-slate-400">&mu; = 30</span>
-                    </td>
-                    <td class="py-3 px-2 text-center font-mono text-lg font-bold text-red-600">11.44</td>
-                    <td class="py-3 pl-2 text-center font-mono text-lg text-slate-500">7.46</td>
-                </tr>
-            </tbody>
-        </table>
-    </div>
-    <p class="text-sm text-slate-500 mt-3 text-center">Overconfidence when wrong is punished harder than honest uncertainty</p>
+    <p class="text-sm mt-3">Is the answer <b class="font-mono font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">500</b> or <b class="font-mono font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">50&thinsp;000</b>? Ten times too high costs exactly as much as ten times too low.</p>
 
 {% elif game.intro_slide == 3 %}
-    <h2 class="text-2xl font-bold mb-4">Points range from 0 to 100. Higher is better.</h2>
-    <div class="card border rounded-xl p-6 text-center">
-        <p class="font-mono text-indigo-500 text-sm mb-2">points =</p>
-        <p class="font-mono font-bold text-3xl text-indigo-600 leading-none">
-            100 &middot; e<sup class="text-lg">&minus;CRPS / scale</sup>
-        </p>
-        <p class="text-sm text-slate-500 mt-3">where <em>scale</em> is set per question</p>
-    </div>
-    <div class="space-y-3 mt-4">
-        <div class="card border rounded-xl p-4 flex items-center gap-4">
-            <p class="font-mono text-2xl font-bold text-emerald-600 w-16">100</p>
-            <p class="text-sm text-slate-500">Perfect prediction (CRPS &rarr; 0)</p>
+    {% set practice_first = game.questions and game.questions[0].practice %}
+    <div class="space-y-2 mt-2">
+        <div class="card border rounded-xl px-3 py-2 flex items-center gap-3">
+            <span class="text-2xl leading-none shrink-0 w-7 text-center" aria-hidden="true">&#9201;</span>
+            <p class="text-sm"><strong>30 seconds</strong> per question. Speed is not scored.</p>
         </div>
-        <div class="card border rounded-xl p-4 flex items-center gap-4">
-            <p class="font-mono text-2xl font-bold text-indigo-600 w-16">37</p>
-            <p class="text-sm text-slate-500">Off by one scale unit</p>
+        <div class="card border rounded-xl px-3 py-2 flex items-center gap-3">
+            <span class="text-2xl leading-none shrink-0 w-7 text-center" aria-hidden="true">&#9999;&#65039;</span>
+            <p class="text-sm"><strong>Change your answer</strong> until the timer ends. Your latest edits are sent automatically.</p>
         </div>
-        <div class="card border rounded-xl p-4 flex items-center gap-4">
-            <p class="font-mono text-2xl font-bold text-slate-400 w-16">0</p>
-            <p class="text-sm text-slate-500">Wildly wrong (CRPS &rarr; &infin;)</p>
+        <div class="card border rounded-xl px-3 py-2 flex items-center gap-3">
+            <span class="text-2xl leading-none shrink-0 w-7 text-center" aria-hidden="true">&#129302;</span>
+            <p class="text-sm">Please don't use AI assistants.</p>
         </div>
     </div>
-
-{% elif game.intro_slide == 4 %}
-    <h2 class="text-2xl font-bold mb-4">How to play</h2>
-    <div class="space-y-3">
-        <div class="card border rounded-xl p-4 flex items-start gap-3">
-            <span class="text-2xl font-mono text-indigo-500 shrink-0">&#956;&#963;</span>
-            <p class="text-sm">Input a <strong>mean</strong> (your guess) and a <strong>standard deviation</strong> (how sure you are)</p>
+    {% if practice_first %}
+    <div class="card border !border-amber-400 dark:!border-amber-500 rounded-xl p-3 mt-2" data-testid="intro-practice">
+        <p class="text-[11px] uppercase tracking-widest font-semibold text-amber-700 dark:text-amber-400 mb-1">Up next, on this screen</p>
+        <p class="text-lg font-bold leading-tight">A practice round <span class="block text-amber-700 dark:text-amber-400">It does not count.</span></p>
+        <p class="text-sm {{ soft }} mt-1 mb-1">Afterwards you see your guess at half and double the width. Here the jar held {{ intro_answer }}:</p>
+        {% for row in intro_widths %}
+        <div class="flex items-center gap-2 px-2 py-1 rounded-lg {% if row.best %}ring-2 ring-emerald-500{% endif %}">
+            <p class="flex-1 min-w-0 text-sm font-semibold leading-tight">{{ row.label }}{% if row.best %} <span class="text-xs text-emerald-700 dark:text-emerald-400">best</span>{% endif %}</p>
+            <p class="font-mono text-xs {{ soft }} whitespace-nowrap">35 &plusmn; {{ row.sigma }}</p>
+            <p class="font-mono text-sm font-semibold text-indigo-600 dark:text-indigo-300 w-[4.5rem] text-right whitespace-nowrap">{{ row.points }} pts</p>
         </div>
-        <div class="card border rounded-xl p-4 flex items-start gap-3">
-            <span class="text-2xl shrink-0">&#9201;</span>
-            <p class="text-sm">You have <strong>30 seconds</strong> to answer</p>
-        </div>
-        <div class="card border rounded-xl p-4 flex items-start gap-3">
-            <span class="text-2xl shrink-0">&#128504;</span>
-            <p class="text-sm">Speed isn't scored — as long as you're under the 30-second limit</p>
-        </div>
-        <div class="card border rounded-xl p-4 flex items-start gap-3">
-            <span class="text-2xl shrink-0">&#129302;</span>
-            <p class="text-sm">Please don't use AI assistants</p>
-        </div>
+        {% endfor %}
     </div>
+    {% endif %}
 {% endif %}
 </div>
 
