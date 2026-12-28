@@ -41,5 +41,5 @@ Answer: 2300
 Unit: transistors
 Distribution: lognormal
 Sigma: 3
-Scale: 4000
+Scale: 5
 Factoid: Intel released the 4004 in 1971. It was a 4-bit CPU.

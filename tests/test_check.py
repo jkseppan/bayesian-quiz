@@ -104,7 +104,7 @@ LOGNORMAL = (
     "Question: How many transistors?\n"
     "Answer: 2300\n"
     "Unit: transistors\n"
-    "Scale: 4000\n"
+    "Scale: 5\n"
     "Distribution: lognormal\n"
 )
 
@@ -115,10 +115,33 @@ class TestLognormal:
         assert check_text(text, tmp_path / "q.txt").findings == []
 
     def test_scale_that_does_not_fit_warns_about_the_factor(self, tmp_path):
-        text = LOGNORMAL.replace("4000", "10") + "Sigma: 3\n"
+        text = LOGNORMAL.replace("Scale: 5", "Scale: 4000") + "Sigma: 3\n"
         [warning] = _messages(check_text(text, tmp_path / "q.txt"), "warning")
         assert "(factor 3)" in warning
-        assert "try Scale 4000" in warning
+        assert "try Scale 5 (" in warning
+        assert "Scale is a factor" in warning
+
+    def test_small_factor_scale_is_not_called_small(self, tmp_path):
+        text = LOGNORMAL.replace("Scale: 5", "Scale: 1.05") + "Sigma: 1.03\n"
+        assert check_text(text, tmp_path / "q.txt").findings == []
+
+    def test_factor_too_close_to_one_for_any_scale(self, tmp_path):
+        text = LOGNORMAL.replace("Scale: 5", "Scale: 1.01") + "Sigma: 1.0001\n"
+        [warning] = _messages(check_text(text, tmp_path / "q.txt"), "warning")
+        assert "use Distribution: normal" in warning
+        assert "try Scale" not in warning
+
+    @pytest.mark.parametrize("scale", ["1", "0.5", "-3", "nan", "inf"])
+    def test_scale_that_is_not_a_factor_is_an_error(self, tmp_path, scale):
+        text = LOGNORMAL.replace("Scale: 5", f"Scale: {scale}")
+        [error] = _messages(check_text(text, tmp_path / "q.txt"), "error")
+        assert "factor" in error
+        assert "more than 1" in error
+
+    def test_missing_scale_says_ten_is_a_factor(self, tmp_path):
+        text = LOGNORMAL.replace("Scale: 5\n", "")
+        [warning] = _messages(check_text(text, tmp_path / "q.txt"), "warning")
+        assert "a factor of ten" in warning
 
     @pytest.mark.parametrize("sigma", ["1", "0.5", "-2"])
     def test_factor_of_at_most_one_is_an_error(self, tmp_path, sigma):

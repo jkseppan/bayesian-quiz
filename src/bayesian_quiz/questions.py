@@ -31,8 +31,8 @@ def parse_quiz_file(text: str) -> list[Question]:
     Format: RFC 822-like headers separated by blank lines.
     Required fields: Question, Answer
     Optional fields: Unit, Scale, Factoid, Intro, Distribution (normal or lognormal),
-    Practice (yes or no). Other fields are ignored, so a file can carry notes such as
-    Source next to each question.
+    Practice (yes or no). On a lognormal question Scale is a factor greater than 1. Other
+    fields are ignored, so a file can carry notes such as Source next to each question.
     """
     return [question_from_block(block) for block in parse_quiz_blocks(text)]
 
@@ -65,6 +65,11 @@ def question_from_block(block: QuizBlock) -> Question:
             )
     if distribution == LOGNORMAL and not answer > 0:
         raise ValueError(f"A lognormal question needs a positive Answer in {where}")
+    if distribution == LOGNORMAL and not scale > 1:
+        raise ValueError(
+            f"Bad Scale: {fields['scale']!r} in {where}"
+            " (on a lognormal question Scale is a factor and must be more than 1)"
+        )
     practice = False
     if "practice" in fields:
         practice_word = fields["practice"].strip().lower()

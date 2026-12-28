@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from uuid import uuid4
 
-from bayesian_quiz.scoring import crps_estimate, crps_to_points
+from bayesian_quiz.scoring import crps_estimate, points_estimate
 
 logger = logging.getLogger(__name__)
 
@@ -182,7 +182,10 @@ class GameState:
             if qi not in p.estimates:
                 continue
             est = p.estimates[qi]
-            crps = crps_estimate(question.distribution, est.mu, est.sigma, question.answer)
+            try:
+                crps = crps_estimate(question.distribution, est.mu, est.sigma, question.answer)
+            except ValueError:
+                crps = math.inf  # it scored 0 at the reveal, see _score_current_question
             points = p.scores.get(qi, 0.0)
             results.append({
                 "nickname": p.nickname,
@@ -215,14 +218,12 @@ class GameState:
         for label, width in (("Half as wide", 0.5), ("Your answer", 1), ("Twice as wide", 2)):
             sigma = est.sigma**width if est.dist == LOGNORMAL else est.sigma * width
             try:
-                crps = crps_estimate(est.dist, est.mu, sigma, question.answer)
+                points = points_estimate(
+                    est.dist, est.mu, sigma, question.answer, question.scale
+                )
             except ValueError:
                 return []  # a width at the edge of what a float holds cannot be halved/doubled
-            rows.append({
-                "label": label,
-                "sigma": sigma,
-                "points": crps_to_points(crps, question.scale),
-            })
+            rows.append({"label": label, "sigma": sigma, "points": points})
         return rows
 
 
@@ -393,8 +394,15 @@ class GameManager:
             if qi not in participant.estimates or qi in participant.scores:
                 continue
             est = participant.estimates[qi]
-            crps = crps_estimate(question.distribution, est.mu, est.sigma, question.answer)
-            participant.scores[qi] = crps_to_points(crps, question.scale)
+            try:
+                points = points_estimate(
+                    question.distribution, est.mu, est.sigma, question.answer, question.scale
+                )
+            except ValueError as exc:
+                # One estimate that cannot be scored must not stop the reveal for the room.
+                logger.error("Scored 0 points for %r: %s", est, exc)
+                points = 0.0
+            participant.scores[qi] = points
             if question.practice:
                 participant.practice_indexes.add(qi)
 

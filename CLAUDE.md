@@ -21,16 +21,18 @@ For a predicted distribution and true value y:
 
 Points are normalized per-question since different questions have different units/scales.
 
-The conversion formula is `points = 100 * exp(-CRPS / scale)` where `scale` is a per-question parameter (default 10.0) chosen to match the question's natural units.
+On a normal question the conversion formula is `points = 100 * exp(-CRPS / scale)` where `scale` is a per-question parameter (default 10.0) chosen to match the question's natural units.
 
-Log-normal questions use the exact closed-form log-normal CRPS, computed in the question's own units (not on the logarithm), so `scale` means the same in both modes.
+Log-normal questions are scored on the log scale: the CRPS is the normal one for ln(best guess) and ln(factor) at ln(answer), and `points = 100 * exp(-CRPS / ln(scale))`. There `scale` is a "times or divide by" factor and must be more than 1 (default 10: being out by a factor of ten is one unit of error). A guess k times too high and one k times too low score the same, and the unit and the size of the answer make no difference.
+
+Every estimate becomes points through `scoring.points_estimate`. The closed-form log-normal CRPS in the question's own units (`crps_lognormal`) is kept but no longer used for points.
 
 ## Distribution Types
 
 Chosen per question:
 
 - **Normal** (default): participants input μ (estimate) and σ (uncertainty).
-- **Log-normal**, for strictly positive quantities whose plausible guesses span orders of magnitude: participants input a best guess (the median) and a "times or divide by" factor > 1. The 68% range is best guess ÷ factor to best guess × factor. In the code and on the wire the fields are still `mu` and `sigma`.
+- **Log-normal**, for strictly positive quantities whose plausible guesses span orders of magnitude: participants input a best guess (the median) and a "times or divide by" factor > 1. The 68% range is best guess ÷ factor to best guess × factor. `Scale` is a factor there too. In the code and on the wire the fields are still `mu` and `sigma`.
 
 Any further type must remain mobile-friendly — complex distribution inputs would hurt UX.
 
@@ -259,10 +261,10 @@ Question: How many transistors did the Intel 4004 have?
 Answer: 2300
 Unit: transistors
 Sigma: 3
-Scale: 4000
+Scale: 5
 ```
 
-`Distribution: lognormal` needs a positive `Answer`; the checker's `Sigma` is then the well-informed player's "times or divide by" factor, not a standard deviation. `Practice: yes` marks a warm-up that never counts.
+`Distribution: lognormal` needs a positive `Answer`; the checker's `Sigma` is then the well-informed player's "times or divide by" factor, not a standard deviation, and `Scale` is a factor too, which must be more than 1. `Practice: yes` marks a warm-up that never counts.
 
 `Scale` controls CRPS normalization — set it so a well-informed player scores 60 to 90 points (`just check-quiz <slug> -v` simulates a room from an optional `Sigma` field).
 Unknown fields are ignored by the app; the checker understands `Sigma`, `Source`, `As-Of`, `Tolerance` and `Fetch` (a script that prints today's answer).

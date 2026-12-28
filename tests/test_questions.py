@@ -107,6 +107,17 @@ class TestParseQuizFile:
         with pytest.raises(ValueError, match="needs a positive Answer"):
             parse_quiz_file(f"Question: Q\nAnswer: {answer}\nDistribution: lognormal\n")
 
+    @pytest.mark.parametrize("scale", ["1", "0.5", "0", "-2", "nan"])
+    def test_lognormal_scale_must_be_a_factor_above_one(self, scale):
+        text = f"Question: Q\nAnswer: 5\nScale: {scale}\n"
+        assert len(parse_quiz_file(text)) == 1  # a normal question has no such rule
+        with pytest.raises(ValueError, match="Scale is a factor and must be more than 1"):
+            parse_quiz_file(text + "Distribution: lognormal\n")
+
+    def test_lognormal_scale_defaults_to_ten(self):
+        [question] = parse_quiz_file("Question: Q\nAnswer: 5\nDistribution: lognormal\n")
+        assert question.scale == 10.0
+
     @pytest.mark.parametrize(
         ("word", "practice"),
         [("yes", True), ("True", True), ("1", True), ("no", False), ("false", False), ("0", False)],

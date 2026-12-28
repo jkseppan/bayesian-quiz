@@ -6,6 +6,7 @@ import pytest
 
 from bayesian_quiz.room import (
     BAND,
+    FACTOR_SCALES,
     informed_sigma_from_panel,
     nice_scales,
     simulate_room,
@@ -66,31 +67,48 @@ class TestLognormalRoom:
         assert room.in_band
         assert 65 <= room.informed <= 85
 
-    def test_points_depend_on_answer_over_scale(self):
-        small = simulate_room(3.0, 4.0, distribution="lognormal", answer=2.3)
-        large = simulate_room(3.0, 4000.0, distribution="lognormal", answer=2300.0)
+    @pytest.mark.parametrize("factor", [1.01, 1.03, 1.2, 2.0, 5.0, 100.0, 1e6])
+    def test_suggested_scale_is_a_round_factor_in_band(self, factor):
+        room = suggest_scale(factor, distribution="lognormal")
+        assert room.scale in FACTOR_SCALES
+        assert min(FACTOR_SCALES) > 1
+        assert 65 <= room.informed <= 85
+
+    def test_answer_makes_no_difference(self):
+        without = simulate_room(3.0, 5.0, distribution="lognormal")
+        for answer in (0.0023, 2300.0, 8e9):
+            assert simulate_room(3.0, 5.0, distribution="lognormal", answer=answer) == without
+
+    def test_points_depend_on_log_factor_over_log_scale(self):
+        small = simulate_room(3.0, 5.0, distribution="lognormal")
+        large = simulate_room(9.0, 25.0, distribution="lognormal")
         assert small.informed == pytest.approx(large.informed)
 
     def test_better_informed_players_score_more(self):
-        room = simulate_room(3.0, 4000.0, distribution="lognormal", answer=2300.0)
+        room = simulate_room(3.0, 5.0, distribution="lognormal", answer=2300.0)
         assert room.median["well-informed"] > room.median["typical"] > room.median["guessing"]
 
     def test_narrow_factor_is_like_a_normal_room(self):
-        """Times or divide by 1.01 on an answer of 100 is almost ± 1."""
-        lognormal = simulate_room(1.01, 1.5, distribution="lognormal", answer=100.0)
+        """Times or divide by 1.01 is almost ± 1 %, and Scale 1.015 almost 1.5 %."""
+        lognormal = simulate_room(1.01, 1.015, distribution="lognormal", answer=100.0)
         assert lognormal.informed == pytest.approx(simulate_room(1.0, 1.5).informed, abs=1)
 
     def test_survives_the_widest_factor(self):
-        room = simulate_room(1e6, 1.0, distribution="lognormal", answer=1.0)
+        room = simulate_room(1e6, 5.0, distribution="lognormal", answer=1.0)
         assert all(math.isfinite(points) for points in room.median.values())
 
     @pytest.mark.parametrize("factor", [0.5, 1.0, 2e6, math.inf, math.nan])
     def test_rejects_a_bad_factor(self, factor):
         with pytest.raises(ValueError, match="must be greater than 1"):
-            simulate_room(factor, 1.0, distribution="lognormal", answer=1.0)
+            simulate_room(factor, 5.0, distribution="lognormal", answer=1.0)
 
-    @pytest.mark.parametrize("answer", [None, 0.0, -1.0, math.inf])
-    def test_needs_a_positive_answer(self, answer):
+    @pytest.mark.parametrize("scale", [1.0, 0.5])
+    def test_rejects_a_scale_that_is_not_a_factor(self, scale):
+        with pytest.raises(ValueError, match="must be more than 1"):
+            simulate_room(3.0, scale, distribution="lognormal")
+
+    @pytest.mark.parametrize("answer", [0.0, -1.0, math.inf])
+    def test_rejects_an_answer_that_is_not_positive(self, answer):
         with pytest.raises(ValueError, match="positive answer"):
             suggest_scale(3.0, distribution="lognormal", answer=answer)
 

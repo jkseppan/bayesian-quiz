@@ -2,16 +2,17 @@
 
 import asyncio
 import math
+from dataclasses import replace
 
 import pytest
 from conftest import advance_to
 from fastapi.testclient import TestClient
 
 from bayesian_quiz.app import _fmt_estimate, _fmt_input, _parse_number, _serialize_state, app
-from bayesian_quiz.scoring import crps_estimate, crps_to_points
+from bayesian_quiz.scoring import points_estimate
 from bayesian_quiz.state import Estimate, GameManager, GamePhase, Question, games
 
-QUESTION = Question(text="Q", answer=2300.0, scale=4000.0, distribution="lognormal")
+QUESTION = Question(text="Q", answer=2300.0, scale=5.0, distribution="lognormal")
 
 
 class TestGame:
@@ -49,20 +50,40 @@ class TestGame:
         await advance_to(gm, GamePhase.QUESTION_ACTIVE)
         await gm.submit_estimate("p1", mu, factor)
         await advance_to(gm, GamePhase.REVEAL_ANSWER)
-        expected = crps_to_points(crps_estimate("lognormal", mu, factor, 2300.0), 4000.0)
+        expected = points_estimate("lognormal", mu, factor, 2300.0, 5.0)
         assert gm.state.participants["p1"].scores[0] == expected
         [row] = gm.state.get_question_results()
         assert (row["mu"], row["sigma"], row["dist"]) == (mu, factor, "lognormal")
         assert row["points"] == expected
 
     @pytest.mark.anyio
-    async def test_absurd_guess_does_not_stop_the_reveal(self):
+    @pytest.mark.parametrize(
+        ("mu", "factor"), [(1e300, 1e6), (1e-300, 1e6), (1e300, 1.0000000000000002)]
+    )
+    async def test_absurd_guess_does_not_stop_the_reveal(self, mu, factor):
         gm = GameManager([QUESTION])
         await gm.add_participant("p1", "Alice")
         await advance_to(gm, GamePhase.QUESTION_ACTIVE)
-        await gm.submit_estimate("p1", 1e300, 1e6)
+        await gm.submit_estimate("p1", mu, factor)
+        await advance_to(gm, GamePhase.QUESTION_SCORES)
+        assert gm.state.participants["p1"].scores[0] == pytest.approx(0, abs=1e-100)
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        ("mu", "factor"), [(0.0, 3.0), (math.inf, 3.0), (math.nan, 3.0), (5.0, 1.0)]
+    )
+    async def test_unscorable_stored_estimate_gets_zero_and_the_room_plays_on(self, mu, factor):
+        gm = GameManager([replace(QUESTION, practice=True)])
+        for pid, nickname in (("p1", "Alice"), ("p2", "Bob")):
+            await gm.add_participant(pid, nickname)
+        await advance_to(gm, GamePhase.QUESTION_ACTIVE)
+        await gm.submit_estimate("p2", 2000.0, 3.0)
+        gm.state.participants["p1"].estimates[0] = Estimate(mu, factor, "lognormal")
         await advance_to(gm, GamePhase.QUESTION_SCORES)
         assert gm.state.participants["p1"].scores[0] == 0
+        assert gm.state.sigma_what_if("p1") == []
+        rows = gm.state.get_question_results()
+        assert [(r["nickname"], r["points"] > 0) for r in rows] == [("Bob", True), ("Alice", False)]
 
     @pytest.mark.anyio
     async def test_sse_payload_names_the_mode_only_while_the_question_is_visible(self):
