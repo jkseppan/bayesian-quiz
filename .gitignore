@@ -13,8 +13,3 @@ quizzes/fetch/*
 !quizzes/fetch/snapshots/
 quizzes/fetch/snapshots/*
 !quizzes/fetch/snapshots/python_age.json
-
-# Outputs of the held-out browser checks
-checks/heldout/browser/shots/
-checks/heldout/browser/.cdn_cache/
-checks/heldout/browser/timings.jsonl
