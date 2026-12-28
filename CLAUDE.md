@@ -225,7 +225,6 @@ quizzes/
 tools/
 ├── bank.py                  # Question-bank pipeline: drafts → blind check → panel → Scale
 ├── prompts/                 # Writer, checker and panelist briefs for subagents
-├── tryit/                   # Try-it-yourself tooling for the answer screen
 └── page/                    # Organiser page: browse, pick, export
 
 bank/                        # Private question bank (git-ignored: it holds answers)
