@@ -24,7 +24,11 @@ Two kinds of file:
 Rules for a fix: change as little as possible; never change what is being asked into a
 different question; every changed number must come from a source you opened or code you ran in
 this session; keep `question` under 220 characters and `intro` under 350; keep the unit rules
-(sigma of a well-informed player about 1 or more, "x in 10^x", "times as large as").
+(sigma of a well-informed player about 1 or more on a normal question, "x in 10^x", "times as
+large as"). `distribution` says how players answer (missing means `normal`). Change it only when
+your task asks for it, or when guesses clearly span orders of magnitude; then give a new
+`writer_sigma` too, because it is a "times or divide by" factor on a `lognormal` question and a
+standard deviation on a `normal` one.
 A fixed question goes back to a fresh blind checker, so a fix costs a re-check: do not polish
 for its own sake.
 
@@ -35,5 +39,5 @@ Output: one JSON array, written to the path named in your task. Each item:
 ```
 
 Include only the fields you change (`question`, `intro`, `answer`, `unit`, `factoid`,
-`source`, `evidence`, `tolerance`, `writer_sigma`, `notes`). Final reply: one line per item
+`source`, `evidence`, `tolerance`, `distribution`, `writer_sigma`, `notes`). Final reply: one line per item
 (id, action, reason in a few words), nothing else.

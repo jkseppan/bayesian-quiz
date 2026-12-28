@@ -198,11 +198,20 @@ just simulate 20  # simulate 20 players against local server
 
 ### Building a question bank
 
-`tools/bank.py` is the pipeline used to build a large private bank of questions with subagents: writers draft questions with a source or a computation; blind checkers, who see only the text that goes on the projector, must reproduce each answer from a primary source; a blind panel of simulated players answers with a mean and a sigma, which sets `Sigma` and `Scale`; failures are repaired and checked again by a fresh checker. The prompts are in `tools/prompts/`, the organiser's browse-pick-export page in `tools/page/`.
+`tools/bank.py` is the pipeline used to build a large private bank of questions with subagents: writers draft questions with a source or a computation; blind checkers, who see only the text that goes on the projector, must reproduce each answer from a primary source; a blind panel of simulated players answers as players do on their phones (a mean and a sigma, or a best guess and a factor on a `lognormal` question), which sets `Sigma` and `Scale`; failures are repaired and checked again by a fresh checker. The prompts are in `tools/prompts/`, the organiser's browse-pick-export page in `tools/page/`.
 
 ```sh
 uv run tools/bank.py --help
 ```
+
+Questions are normal unless their `distribution` in the bank says `lognormal`. `scale` flags normal questions whose guesses span a wide range (`wide`) and log-normal ones that do not need to be (`narrow`); `stats` lists both. To turn a question into a log-normal one, apply a repair, then check, panel and scale it again like any repaired question:
+
+```sh
+echo '[{"id": "py-01", "action": "fix", "distribution": "lognormal", "writer_sigma": 3, "reason": "wide"}]' > bank/_work/to-lognormal.json
+uv run tools/bank.py repair bank/_work/to-lognormal.json
+```
+
+`writer_sigma` is then the "times or divide by" factor of a well-informed player.
 
 The bank itself lives in `bank/`, which is git-ignored like real quiz files: it holds the answers, and this repository is public.
 

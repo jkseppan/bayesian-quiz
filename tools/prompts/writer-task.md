@@ -13,6 +13,9 @@ Then:
 - Work in the scratch folder named in your task (create it). Downloads and scripts go there.
 - Ids are `<prefix>-01`, `<prefix>-02`, … Use the theme label exactly as given.
 - Write the JSON array to `bank/_work/drafts/<prefix>.json`.
+- Choose each question's `distribution`: `lognormal` when the quantity is strictly positive and
+  sensible guesses span more than about a factor of five, otherwise `normal`. `writer_sigma` is a
+  "times or divide by" factor on a `lognormal` question.
 - Dynamic questions: fetch script at `bank/fetch/<id>.py` (helper: `bank/fetch/quizfetch.py`),
   snapshot at `bank/fetch/snapshots/<id>.json`; run it from `bank/fetch/`.
 - Every answer comes from code you ran or a source you opened in this session. Re-run each

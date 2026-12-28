@@ -3,10 +3,13 @@
 ## The quiz
 A live pub quiz at PyData Helsinki: about 50 data scientists, ML engineers, statisticians and
 data engineers in a room in Helsinki, Finland. Next event: 19 January 2027. A question is shown on
-a projector. Players have 30 seconds to answer on their phone with a *normal distribution*: a mean
-μ (their estimate) and a standard deviation σ (their uncertainty). Scoring uses CRPS:
-`points = 100 * exp(-CRPS / Scale)`. Being close scores well; honest uncertainty scores well;
-overconfidence is punished. The host reads a fun fact after the reveal.
+a projector. Players have 30 seconds to answer on their phone. On a *normal* question they give a
+mean μ (their estimate) and a standard deviation σ (their uncertainty): "35 ± 5". On a *lognormal*
+question they give a best guess and a "times or divide by" factor: "5000 ×÷ 3" means probably
+between 5000 / 3 and 5000 × 3. Scoring uses CRPS: `points = 100 * exp(-CRPS / Scale)`, on the log
+scale for lognormal questions, where ten times too high costs the same as ten times too low. Being
+close scores well; honest uncertainty scores well; overconfidence is punished. The host reads a fun
+fact after the reveal.
 
 Players are asked not to use phones to look things up or ask an AI.
 
@@ -27,11 +30,13 @@ Players are asked not to use phones to look things up or ask an AI.
    (shown before the timer starts) and keep `question` short.
 4. **Readable in about 8 seconds.** `question` at most 160 characters ideally, never more than
    220. `intro` is optional, at most 350 characters.
-5. **Fits a normal distribution.** Plausible answers of an informed player should be within about
-   a factor of 3 of the truth. If guesses would span orders of magnitude (some say 10^4, some
-   10^8), ask for the base-10 logarithm ("Answer as a power of ten, 10^x. What is x?"), or reframe
-   as a ratio, a percentage, a per-capita figure or a number of digits. Avoid answers that everyone
-   will get exactly right (small famous integers).
+5. **Has the distribution that fits.** Choose `lognormal` when the quantity is strictly positive
+   and the sensible guesses in the room span more than about a factor of five (one says 2000,
+   another 50 000): counts, sizes, speeds, money. Choose `normal` for everything else: percentages,
+   years, ages, temperatures, anything that can be zero or negative, anything people know to within
+   a factor of two. If even a well-informed player would be unsure by more than a factor of about
+   30, there is no way in: reframe as a ratio, a percentage or a per-capita figure. Avoid answers
+   that everyone will get exactly right (small famous integers).
 6. **Fun.** There must be a "huh!" in the factoid: 1 to 3 sentences that add something beyond
    restating the answer. Every claim in the factoid must be true and come from a source you opened
    (cite it in `source` or `notes`).
@@ -61,6 +66,7 @@ Write ONE JSON file (path given in your task): a JSON array of objects, each:
   "theme": "Python",
   "question": "…",
   "intro": "",
+  "distribution": "normal",
   "answer": 123.4,
   "unit": "years",
   "factoid": "…",
@@ -76,12 +82,18 @@ Write ONE JSON file (path given in your task): a JSON array of objects, each:
 }
 ```
 
+- `distribution`: `"normal"` or `"lognormal"` (rule 5). A lognormal question needs `answer` > 0.
 - `answer`: a plain number in the stated `unit`. `unit` is short (shown next to the number).
 - `method`: `"source"` (read from a document or data file) or `"computation"` (code you ran).
 - `tolerance`: the absolute difference within which an independent checker's number should count
-  as the same answer (0 for exact counts; some slack for measured or rounded quantities).
+  as the same answer (0 for exact counts; some slack for measured or rounded quantities). It is
+  in the unit of the answer on lognormal questions too, not a factor.
 - `writer_sigma`: your honest guess of the 1σ uncertainty a *well-informed* player in that room
-  would have, in the same unit as the answer.
+  would have, in the same unit as the answer. On a lognormal question it is that player's "times
+  or divide by" factor instead, greater than 1 and usually 2 to 10. For example, "How many
+  transistors did the Intel 4004 have?" with `"distribution": "lognormal"`, `"answer": 2300`,
+  `"unit": "transistors"` and `"writer_sigma": 3` says: such a player's guess is within a factor
+  of 3 of the truth, about 770 to 6900, two times out of three.
 - `kind`: `"reasoning"` (Fermi / derivable), `"knowledge"` (domain knowledge helps a lot) or
   `"surprise"` (intuition is usually far off).
 - `dynamic`: true if the answer changes over time and the question says "today". Then `as_of` is
@@ -103,13 +115,16 @@ ambiguity it can find. Write so that it cannot arrive at a different defensible 
 ## Lessons from the first batches (read these too)
 - **The question must stand alone.** The intro slide is gone when the timer starts: no "that
   limit", "this dataset" or "the file above" in `question`. Repeat the few words needed.
-- **Keep numbers in a comfortable range.** The app's uncertainty input cannot go below 0.1 and
-  results are shown with one decimal. Choose the unit so that a well-informed player's sigma is
-  at least about 1: percent instead of a fraction, "100 × r" for a correlation, nanoseconds
-  instead of microseconds, thousands instead of 0.98 million. Avoid negative answers unless the
-  sign is the point of the question.
-- **Powers of ten:** word it "Answer as a power of ten, 10^x (x can be fractional). What is x?"
-  and use the unit `x in 10^x`. Never write "(no unit)": name what is counted.
+- **Keep numbers in a comfortable range.** Players type both numbers against the clock and
+  results are shown with one decimal. Choose the unit so that a well-informed player's sigma on a
+  normal question is at least about 1: percent instead of a fraction, "100 × r" for a
+  correlation, nanoseconds instead of microseconds, thousands instead of 0.98 million. Avoid
+  negative answers unless the sign is the point of the question. On a lognormal question it is
+  the best guess that must be easy to type: a unit that gives 1 to a few million ("million parameters", not 175000000000).
+- **Powers of ten:** when guesses span orders of magnitude, ask for the number itself as a
+  lognormal question. Ask for the exponent only when the number is too big to type in any sensible
+  unit (atoms in a star, possible chess games); that is a normal question about x. Word
+  it "Answer as a power of ten, 10^x (x can be fractional). What is x?" and use the unit `x in 10^x`. Never write "(no unit)": name what is counted.
 - "How many times as large as", never "times larger than" (a pedant reads that as ratio − 1).
 - Name the exact artefact when several exist: which wheel (regular or free-threaded), which
   tag, which file, default interpreter start-up, which column. Say "first file uploaded in
