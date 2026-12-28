@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-28T18:02:00Z",
+  "updated": "2026-12-28T19:00:00Z",
   "summary": "Built and tested on a branch. Not merged and not deployed: the quiz at pydata.win still has the old answer screen. On 28 December you chose to score log-normal questions on the log scale; that is built, and the independent checks have been re-run against it. The intro slides are rewritten to explain the new answer format.",
   "facts": [
     {
@@ -29,7 +29,11 @@
     },
     {
       "label": "Test suite",
-      "value": "973 passed"
+      "value": "1041 passed"
+    },
+    {
+      "label": "Question bank",
+      "value": "The bank tool, its briefs and the organiser page now handle log-normal questions. An existing bank loads unchanged."
     }
   ],
   "targets": [
@@ -63,6 +67,6 @@
     "Numbers from a million up read as words, such as \"2.67 billion\".",
     "Nothing on the charts says \"log scale\" beyond the tick labels.",
     "From the crowd chart onward the factoid is already in the projector page's source, hidden. It is the same on the version that is live today.",
-    "The question-bank tool still works out every question's Scale as if it were a normal question."
+    "The question-bank changes were built against invented questions only: your private bank is not on the build machine, and the new briefs have not been run with real writer or panelist agents."
   ]
 }
