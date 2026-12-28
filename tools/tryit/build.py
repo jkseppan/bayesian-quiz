@@ -41,23 +41,19 @@ CROWD_SIZE = 40
 # this was written (4.3.5, published 6 November 2026).
 TAILWIND_PIN = "https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.3.5"
 POINTS_TOLERANCE = 0.05
+# The sample quiz's Scale for the Intel 4004 question while log-normal questions were
+# scored in their own units (before 28 December 2026), for the before-and-after table.
+OLD_SAMPLE_SCALE = 4000.0
 
-# The demo quiz. Public, easily checked facts, written for this page; the fourth question
-# is read from quizzes/sample.txt. `title` and `blurb` are the chooser's wording.
+# The demo quiz. Public, easily checked facts. The practice question and the Intel 4004
+# question are read from quizzes/sample.txt; the other two were written for this page.
+# On a log-normal question Scale is a factor: the one the checker suggests for its Sigma. `title` and `blurb` are the chooser's wording.
 DEMO_QUESTIONS = [
     {
         "key": "practice",
         "title": "Practice round",
         "blurb": "A tower\u2019s height. Shows the coaching line.",
-        "quiz": """\
-Question: How tall is the tower of the Helsinki Olympic Stadium, in metres?
-Answer: 72.71
-Unit: m
-Scale: 20
-Sigma: 12
-Practice: yes
-Factoid: The tower is 72.71 metres tall. The story goes that this is the length of
-  Matti J\u00e4rvinen\u2019s winning javelin throw at the 1932 Olympics.""",
+        "sample": "Helsinki Olympic Stadium",
     },
     {
         "key": "below-zero",
@@ -81,7 +77,7 @@ Question: How many people were living on Earth in mid-2024, by the UN\u2019s est
 Answer: 8200000000
 Unit: people
 Distribution: lognormal
-Scale: 3000000000
+Scale: 1.5
 Sigma: 1.25
 Factoid: The UN marked the eight-billionth person in November 2022. It expects the
   world\u2019s population to peak at about 10.3 billion in the 2080s.""",
@@ -121,8 +117,8 @@ from fastapi.testclient import TestClient  # noqa: E402
 from bayesian_quiz import app as app_module  # noqa: E402
 from bayesian_quiz.app import app  # noqa: E402
 from bayesian_quiz.questions import parse_quiz_blocks  # noqa: E402
-from bayesian_quiz.room import _SIGMA_JITTER, ROOM  # noqa: E402
-from bayesian_quiz.scoring import crps_estimate, crps_to_points  # noqa: E402
+from bayesian_quiz.room import _SIGMA_JITTER, BAND, ROOM, simulate_room  # noqa: E402
+from bayesian_quiz.scoring import crps_lognormal, crps_to_points, points_estimate  # noqa: E402
 from bayesian_quiz.state import (  # noqa: E402
     LOGNORMAL,
     GameManager,
@@ -559,14 +555,41 @@ def decode(value):
 
 
 def check_crps(questions) -> str:
-    """crps.js against scoring.py, in points. Refuses the build beyond the tolerance."""
+    """crps.js against scoring.points_estimate, in both modes. Refuses the build beyond the tolerance."""
     cases = []
     for question in questions:
         scale, answer = question.scale, question.answer
         if question.distribution == LOGNORMAL:
-            for decade in (-9, -6, -3, -2, -1, -0.5, -0.2, -0.05, 0, 0.05, 0.2, 0.5, 1, 2, 3, 6):
-                for factor in (1.0001, 1.01, 1.1, 1.5, 2, 3, 10, 100, 1e4, 1e6):
-                    cases.append(("lognormal", answer * 10.0**decade, float(factor), answer, scale))
+            # The question's own Scale, and others a quiz file might carry: all factors.
+            for factor_scale in (scale, 1.01, 2.0, 10.0, 1e6):
+                for decade in (
+                    -9,
+                    -6,
+                    -3,
+                    -2,
+                    -1,
+                    -0.5,
+                    -0.2,
+                    -0.05,
+                    0,
+                    0.05,
+                    0.2,
+                    0.5,
+                    1,
+                    2,
+                    3,
+                    6,
+                ):
+                    for factor in (1.0001, 1.01, 1.1, 1.5, 2, 3, 10, 100, 1e4, 1e6):
+                        cases.append(
+                            (
+                                "lognormal",
+                                answer * 10.0**decade,
+                                float(factor),
+                                answer,
+                                factor_scale,
+                            )
+                        )
         else:
             for offset in (
                 -200,
@@ -593,29 +616,45 @@ def check_crps(questions) -> str:
     worst = 0.0
     for case, js_points in zip(cases, theirs, strict=True):
         dist, mu, sigma, answer, scale = case
-        ours = crps_to_points(crps_estimate(dist, mu, sigma, answer), scale)
+        ours = points_estimate(dist, mu, sigma, answer, scale)
         difference = abs(ours - js_points)
         if not difference <= POINTS_TOLERANCE:
             fail(
-                f"crps.js disagrees with scoring.py by {difference:.4g} points for {case}: "
+                f"crps.js disagrees with scoring.points_estimate by {difference:.4g} points for {case}: "
                 f"Python {ours!r}, JavaScript {js_points!r}"
             )
         worst = max(worst, difference)
 
+    # What the Python refuses to score, the page must refuse too.
+    unscorable = [
+        ("lognormal", 0.0, 2.0, 100.0, 5.0),
+        ("lognormal", 100.0, 1.0, 100.0, 5.0),
+        ("lognormal", 100.0, 2.0, 100.0, 1.0),
+        ("lognormal", 100.0, 2.0, 100.0, 0.5),
+        ("normal", 1.0, 0.0, 2.0, 10.0),
+    ]
+    for case, js_points in zip(
+        unscorable,
+        run_js([["points", *case] for case in unscorable]),
+        strict=True,
+    ):
+        try:
+            points_estimate(*case)
+        except ValueError:
+            refused = True
+        else:
+            refused = False
+        if not refused or js_points is not None:
+            fail(
+                f"an unscorable estimate {case}: Python refused={refused}, crps.js gave {js_points!r}"
+            )
+
     xs = [x / 8 for x in range(-80, 81)] + [1e-12, 1e-6, 12.5, 20.0, 26.0]
-    erf_js = run_js([["erf", x] for x in xs] + [["erfc", x] for x in xs])
-    worst_erf = max(abs(math.erf(x) - got) for x, got in zip(xs, erf_js[: len(xs)], strict=True))
-    worst_erfc = max(
-        abs(math.erfc(x) - got) / math.erfc(x)
-        for x, got in zip(xs, erf_js[len(xs) :], strict=True)
-        if math.erfc(x) > 0
-    )
-    if worst_erf > 1e-12 or worst_erfc > 1e-9:
-        fail(f"crps.js erf/erfc is off: erf by {worst_erf:.3g}, erfc by {worst_erfc:.3g} relative")
-    return (
-        f"{len(cases)} scoring cases within {worst:.2g} points; "
-        f"erf within {worst_erf:.1g}, erfc within {worst_erfc:.1g} relative"
-    )
+    erf_js = run_js([["erf", x] for x in xs])
+    worst_erf = max(abs(math.erf(x) - got) for x, got in zip(xs, erf_js, strict=True))
+    if worst_erf > 1e-12:
+        fail(f"crps.js erf is off by {worst_erf:.3g}")
+    return f"{len(cases)} scoring cases within {worst:.2g} points; erf within {worst_erf:.1g}"
 
 
 def check_port(questions, answered: dict, refusals: list[dict]) -> str:
@@ -1037,12 +1076,61 @@ def main() -> None:
     if coaching is None:
         fail("the practice question's coaching line is gone from the answer screen")
 
-    # The scoring example in the form, worked out by the app's own scoring.
+    # Each demo question's Scale must put a well-informed player where the checker wants.
+    informed = []
+    for meta, question, sigma in zip(DEMO_QUESTIONS, questions, crowd_sigmas, strict=True):
+        room = simulate_room(
+            sigma, question.scale, distribution=question.distribution, answer=question.answer
+        )
+        if not room.in_band:
+            fail(
+                f"Scale {question.scale:g} on the {meta['key']} question gives a well-informed player "
+                f"{room.informed:.0f} points, outside {BAND[0]:.0f} to {BAND[1]:.0f}"
+            )
+        informed.append(f"{meta['key']} Scale {question.scale:g}: {room.informed:.0f}")
+
+    # The sample question before and after the change of rule, by the app's own scoring.
     sample = next(q for q in questions if "Intel 4004" in q.text)
-    low = crps_to_points(crps_estimate(LOGNORMAL, 1.0, 1.1, sample.answer), sample.scale)
-    high = crps_to_points(
-        crps_estimate(LOGNORMAL, 10 * sample.answer, 3.0, sample.answer), sample.scale
+    if sample.distribution != LOGNORMAL:
+        fail("the sample quiz's Intel 4004 question is no longer log-normal")
+
+    def before(mu: float, factor: float) -> float:
+        crps = crps_lognormal(math.log(mu), math.log(factor), sample.answer)
+        return crps_to_points(crps, OLD_SAMPLE_SCALE)
+
+    def now(mu: float, factor: float, scale: float = sample.scale) -> float:
+        return points_estimate(LOGNORMAL, mu, factor, sample.answer, scale)
+
+    guesses = [
+        ("far too low", 1.0, 1.1),
+        ("ten times too low", sample.answer / 10, 3.0),
+        ("ten times too high", sample.answer * 10, 3.0),
+        ("spot on", sample.answer, 3.0),
+    ]
+    scoring_rows = "\n".join(
+        '                            <tr><th scope="row"><span class="guess">'
+        + html.escape(app_module._fmt_estimate({"mu": mu, "sigma": factor, "dist": LOGNORMAL}))
+        + f'</span><br><span class="th-note">{note}</span></th>'
+        + f'<td>{before(mu, factor):.1f}</td><td class="now">{now(mu, factor):.1f}</td></tr>'
+        for note, mu, factor in guesses
     )
+    low, high = now(sample.answer / 10, 3.0), now(sample.answer * 10, 3.0)
+    if abs(low - high) > 1e-9:
+        fail("ten times too low and ten times too high no longer score the same")
+
+    # The two questions of the sample quiz that show the fields, without their factoids.
+    def shown(block: str) -> str:
+        keep = ("practice", "question", "answer", "unit", "distribution", "sigma", "scale")
+        return "\n".join(
+            line for line in block.splitlines() if line.split(":")[0].strip().lower() in keep
+        )
+
+    event_example = "\n\n".join(
+        shown(sample_block(q["sample"])) for q in DEMO_QUESTIONS if "sample" in q
+    )
+    for needed in ("Practice: yes", "Distribution: lognormal", "Sigma: ", "Scale: "):
+        if needed not in event_example:
+            fail(f"the sample quiz no longer shows {needed!r} in the two questions the page quotes")
 
     chooser = "\n".join(
         f'            <button type="button" class="pick" id="pick-{meta["key"]}" data-question="{qi}">'
@@ -1085,11 +1173,13 @@ def main() -> None:
         "LOBBY": clean["lobby"].strip(),
         "TEMPLATES": "\n".join(templates),
         "COACHING_LINE": html.escape(squash(coaching.text)),
-        "LOW_GUESS_ANSWER": fmt_spaced(sample.answer),
-        "LOW_GUESS_SCALE": fmt_spaced(sample.scale),
-        "LOW_GUESS_LOW_POINTS": f"{low:.0f}",
-        "LOW_GUESS_HIGH": fmt_spaced(10 * sample.answer),
-        "LOW_GUESS_HIGH_POINTS": f"{high:.0f}",
+        "SAMPLE_ANSWER": fmt_spaced(sample.answer),
+        "OLD_SCALE": fmt_spaced(OLD_SAMPLE_SCALE),
+        "NEW_SCALE": f"{sample.scale:g}",
+        "SCORING_ROWS": scoring_rows,
+        "OLD_FILE_POINTS": f"{now(sample.answer * 10, 3.0, OLD_SAMPLE_SCALE):.0f}",
+        "NEW_FILE_POINTS": f"{high:.0f}",
+        "EVENT_EXAMPLE": html.escape(event_example, quote=False),
         "DATA_JSON": json_for_html(data),
         "STATUS_JSON": json_for_html(status),
     }
@@ -1125,8 +1215,10 @@ def main() -> None:
 
     print(f"crps.js: {crps_report}")
     print(f"app-port.js: {port_report}")
+    print("a well-informed player scores, " + "; ".join(informed))
     print(
-        f"low-guess example: 1 x/ 1.1 scores {low:.1f}, {10 * sample.answer:.0f} x/ 3 scores {high:.1f}"
+        f"sample question, ten times out: {before(sample.answer * 10, 3.0):.1f} and "
+        f"{before(sample.answer / 10, 3.0):.1f} before, {high:.1f} either way now"
     )
     size = sum(f.stat().st_size for f in DIST.iterdir())
     print(

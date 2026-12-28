@@ -182,10 +182,9 @@
 
     // ------------------------------------------------------------- scoring
 
-    // Points for an estimate, or null when it cannot be scored.
+    // Points for an estimate (points_estimate), or null when it cannot be scored.
     function points(dist, mu, sigma, answer, scale) {
-        var c = crps.crpsEstimate(dist, mu, sigma, answer);
-        return c === null ? null : crps.crpsToPoints(c, scale);
+        return crps.pointsEstimate(dist, mu, sigma, answer, scale);
     }
 
     // sigma_what_if plus the panel's own arithmetic: the estimate re-scored at

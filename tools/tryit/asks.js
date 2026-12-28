@@ -1,6 +1,6 @@
-// The try-out page's own parts: the four asks (kept as a draft in the browser,
-// saved to the page's database when it is there), "Copy my answers", and the
-// status list drawn from status.json.
+// The try-out page's own parts: the asks (kept as a draft in the browser, saved
+// to the page's database when it is there), the "Decided" list whose answers
+// can be reopened, "Copy my answers", and the status list drawn from status.json.
 //
 // Saving follows the artifact `db` capability: `await claude.use("db")`, which
 // is null when this view has no database. One document per ask in the
@@ -33,9 +33,13 @@
             {key: 'ownQuestion', id: 'practice-own-text', label: 'My own question'},
             {key: 'coachingLine', id: 'coaching-reword', label: 'Coaching line reworded (empty keeps it)'}
         ]},
-        {doc: 'low-guess-scoring', heading: 'D. Very low guesses on log-normal questions', fields: [
+        {doc: 'low-guess-scoring', heading: 'D. Scoring log-normal questions', fields: [
             {key: 'choice', radio: 'lowguess', label: 'Choice', describe: true},
             {key: 'note', id: 'lowguess-note', label: 'Note'}
+        ]},
+        {doc: 'second-look', heading: 'E. A second look at the points', fields: [
+            {key: 'pointsMakeSense', radio: 'look', label: 'Points on the two log-normal reveals make sense'},
+            {key: 'note', id: 'look-note', label: 'Note'}
         ]}
     ];
 
@@ -141,7 +145,54 @@
         ask.touched = false;    // edited in this visit
         ask.saving = false;
         ask.error = '';
+        // A part that is already decided: its line on the page states the
+        // decision, and the form behind "Change my answer" holds the answer.
+        ask.row = byId('decided-' + ask.doc);
+        ask.decided = null;
+        if (ask.row) {
+            try { ask.decided = tidy(ask, JSON.parse(ask.row.getAttribute('data-decided'))); } catch (e) { ask.decided = null; }
+            ask.reopen = ask.row.querySelector('[data-role="reopen"]');
+            ask.rowPill = ask.row.querySelector('[data-role="decided-state"]');
+            ask.rowNote = ask.row.querySelector('[data-role="decided-note"]');
+            ask.autoOpened = false;
+        }
     });
+
+    function day(iso) {
+        var when = new Date(iso);
+        return isNaN(when) ? '' : when.toLocaleDateString('en-GB', {day: 'numeric', month: 'long'});
+    }
+
+    function setOpen(ask, open) {
+        ask.form.hidden = !open;
+        ask.reopen.setAttribute('aria-expanded', open ? 'true' : 'false');
+        ask.reopen.textContent = open ? 'Close' : 'Change my answer';
+    }
+
+    // The row of a decided part: say so when the stored answer is no longer the
+    // one the line describes, and never keep an unsaved change out of sight.
+    function paintDecided(ask) {
+        var body = readAsk(ask);
+        var changed = !!(ask.saved && ask.decided && !same(ask.saved, ask.decided));
+        var unsaved = dbState !== 'checking' && !isBlank(body) && !same(body, ask.saved || ask.decided);
+        if (unsaved && ask.form.hidden && !ask.autoOpened) {
+            ask.autoOpened = true;
+            setOpen(ask, true);
+        }
+        var state = changed ? 'changed' : 'met';
+        var text = changed ? 'Changed since' : 'Decided';
+        ask.rowPill.setAttribute('data-state', state);
+        if (ask.rowPill.textContent !== text) ask.rowPill.textContent = text;
+        var note = '';
+        if (changed) {
+            note = 'You changed this answer' + (ask.savedAt && day(ask.savedAt) ? ' on ' + day(ask.savedAt) : '')
+                + '. The line above is the earlier decision; Claude will pick up the change.';
+        } else if (unsaved && ask.form.hidden) {
+            note = 'There is a change in here that is not saved.';
+        }
+        if (ask.rowNote.textContent !== note) ask.rowNote.textContent = note;
+        ask.rowNote.hidden = !note;
+    }
 
     function clock(iso) {
         var when = new Date(iso);
@@ -162,6 +213,8 @@
             state = 'failed'; text = 'Not saved';
         } else if (ask.saved && same(body, ask.saved)) {
             state = 'saved'; text = 'Saved' + (ask.savedAt ? ' ' + clock(ask.savedAt) : '');
+        } else if (!ask.saved && ask.decided && same(body, ask.decided) && dbState !== 'ready') {
+            state = 'saved'; text = 'As decided';
         } else if (dbState === 'checking') {
             state = 'checking'; text = 'Checking\u2026';
         } else if (isBlank(body) && !ask.saved) {
@@ -177,6 +230,7 @@
         ask.button.disabled = !(canSave && changed && !ask.saving);
         ask.button.hidden = dbState === 'unavailable' || writeBlocked;
         if (ask.message.textContent !== ask.error) ask.message.textContent = ask.error;
+        if (ask.row) paintDecided(ask);
     }
 
     function paintNotice() {
@@ -472,6 +526,17 @@
     ASKS.forEach(function (ask) {
         var stored = draft.values[ask.doc];
         if (stored) fillAsk(ask, tidy(ask, stored));
+        if (ask.row) {
+            ask.reopen.addEventListener('click', function () {
+                var open = ask.form.hidden;
+                // Nothing to load the answer from: start from the decision itself.
+                if (open && dbState === 'unavailable' && !ask.saved && ask.decided && isBlank(readAsk(ask))) {
+                    fillAsk(ask, ask.decided);
+                }
+                setOpen(ask, open);
+                paintAsk(ask);
+            });
+        }
         ask.form.addEventListener('input', function () { onEdit(ask); });
         ask.form.addEventListener('change', function () { onEdit(ask); });
         ask.form.addEventListener('submit', function (evt) {

@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Answer screen try-out</title>
-    <meta name="claude:search" content="A try-out of a live quiz's phone answer screen. Pick one of four demo questions, type a best guess and how sure you are against a 30-second timer, then see the correct answer, your points and how a simulated room of players answered. Underneath are a short feedback form whose answers are saved, a status list of what is tested, and notes for running the quiz. A plain working page for a phone, in light and dark, with the playable screen set in a dark frame.">
+    <meta name="claude:search" content="A try-out of a live quiz's phone answer screen. Pick one of four demo questions, type a best guess and how sure you are against a 30-second timer, then see the correct answer, your points and how a simulated room of players answered. Underneath are the questions still open for the organiser, the decisions already made, a status list of what is tested, and notes for running the quiz. A plain working page for a phone, in light and dark, with the playable screen set in a dark frame.">
     <!-- htmx must not create inline scripts here: demo.js runs the fragments' scripts instead. -->
     <meta name="htmx-config" content='{"allowScriptTags": false}'>
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -98,6 +98,8 @@
         .tk a { color: var(--tk-accent); text-decoration: underline; text-underline-offset: 2px; }
         .tk :focus-visible { outline: 3px solid var(--tk-accent); outline-offset: 2px; }
         .tk .eyebrow { font-family: var(--tk-mono); font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--tk-muted); }
+        .page { counter-reset: tk-section; }
+        .tk h2 .num::before { counter-increment: tk-section; content: counter(tk-section); }
         .tk .num { font-family: var(--tk-mono); font-size: 14px; font-weight: 600; color: var(--tk-accent-ink); background: var(--tk-accent); border-radius: 6px; padding: 1px 7px; flex: none; position: relative; top: -2px; }
         .tk .muted { color: var(--tk-muted); }
         .tk .small { font-size: 14px; line-height: 1.45; }
@@ -192,6 +194,31 @@
         .tk .limits li, .tk .steps li { position: relative; padding-left: 18px; font-size: 15px; line-height: 1.45; }
         .tk .limits li::before, .tk .steps li::before { content: ''; position: absolute; left: 2px; top: 0.6em; width: 6px; height: 6px; border-radius: 50%; background: var(--tk-muted); }
         .tk.foot { font-size: 13px; line-height: 1.45; color: var(--tk-muted); border-top: 1px solid var(--tk-line); padding-top: 16px; gap: 4px; }
+        /* Decided */
+        .tk .decided-list { list-style: none; display: flex; flex-direction: column; gap: 0; border: 1px solid var(--tk-line); border-radius: 14px; background: var(--tk-surface); overflow: clip; }
+        .tk .decided { display: flex; flex-direction: column; gap: 10px; max-width: none; padding: 14px 16px; border-top: 1px solid var(--tk-line); }
+        .tk .decided:first-child { border-top: 0; }
+        .tk .decided > p { font-size: 15px; line-height: 1.45; }
+        .tk .decided > .ask-head { flex-direction: column; align-items: flex-start; }
+        .tk .pill[data-state="changed"] { color: var(--tk-warn); background: var(--tk-warn-wash); border-color: var(--tk-warn); }
+        .tk .pill[data-state="changed"]::before { background: currentColor; }
+        .tk .btn.slim { font-size: 14px; padding: 0 14px; }
+        .tk .ask.inner { padding: 14px 12px; background: var(--tk-field); border-style: dashed; }
+        .tk .ask.inner h4 { font-size: 15px; line-height: 1.3; font-weight: 600; }
+        .tk .ask.inner .choice, .tk .ask.inner textarea, .tk .ask.inner input[type="text"] { background: var(--tk-surface); }
+        .tk .ask.inner .choice:has(input:checked) { background: var(--tk-accent-wash); }
+        .tk .table-wrap { overflow-x: auto; }
+        .tk table.scores { border-collapse: collapse; width: 100%; font-size: 14px; line-height: 1.35; }
+        .tk table.scores caption { text-align: left; font-size: 13px; color: var(--tk-muted); padding-bottom: 6px; }
+        .tk table.scores th, .tk table.scores td { padding: 6px 10px 6px 0; border-top: 1px solid var(--tk-line); text-align: right; vertical-align: top; white-space: nowrap; }
+        .tk table.scores thead th { border-top: 0; font-weight: 600; vertical-align: bottom; }
+        .tk table.scores th:first-child, .tk table.scores td:first-child { text-align: left; }
+        .tk table.scores th:last-child, .tk table.scores td:last-child { padding-right: 0; }
+        .tk table.scores td { font-family: var(--tk-mono); font-variant-numeric: tabular-nums; }
+        .tk table.scores tbody th { font-weight: 400; white-space: normal; }
+        .tk table.scores .guess { font-family: var(--tk-mono); white-space: nowrap; }
+        .tk table.scores .th-note { font-weight: 400; font-size: 12px; color: var(--tk-muted); }
+        .tk table.scores td.now { font-weight: 600; }
         .tk #copy-box { display: flex; flex-direction: column; gap: 8px; }
         .tk #copy-text { font-family: var(--tk-mono); font-size: 13px; min-height: 160px; }
         @media (max-width: 359px) {
@@ -212,11 +239,11 @@
     <header class="tk">
         <p class="eyebrow">For the quiz organiser</p>
         <h1>Answer screen try-out</h1>
-        <p>The new answer screen for players&rsquo; phones, playable here before it goes live. Give it ten minutes on your iPhone, then answer the four questions underneath.</p>
+        <p>The new answer screen for players&rsquo; phones, playable here before it goes live. You tried it on 28 December. Since then log-normal questions are scored the way you chose, and two things are still open below.</p>
     </header>
 
     <section class="tk" id="try" aria-labelledby="try-heading">
-        <h2 id="try-heading"><span class="num">1</span> Play a question</h2>
+        <h2 id="try-heading"><span class="num"></span> Play a question</h2>
         <p>Pick one. The 30-second timer starts at once, as it does on the night.</p>
         <div class="picks" id="chooser">
 [[CHOOSER]]
@@ -242,56 +269,32 @@
 
     <p class="tk small muted" id="what-is-real">Between the two bars is the app&rsquo;s own page, running the app&rsquo;s own code. It follows your phone&rsquo;s light or dark setting, as the real page does. The 40 other players are simulated, and what you type there goes nowhere.</p>
 
+    <!-- Room for a preview of the intro slides: a <section class="tk" id="slides"> goes here.
+         Section numbers come from a CSS counter, so nothing needs renumbering. -->
+
     <section class="tk" id="asks" aria-labelledby="asks-heading">
-        <h2 id="asks-heading"><span class="num">2</span> Four things I need from you</h2>
+        <h2 id="asks-heading"><span class="num"></span> Two things still open</h2>
         <p>Short answers are fine. Each part saves on its own.</p>
         <p class="notice" id="save-notice" role="status">Checking for answers you saved earlier&hellip;</p>
 
-        <form class="ask" id="ask-phone-test" data-doc="phone-test" novalidate>
+        <form class="ask" id="ask-second-look" data-doc="second-look" novalidate>
             <div class="ask-head">
-                <h3><span class="letter">A</span> After ten minutes on your iPhone</h3>
+                <h3><span class="letter">E</span> A second look at the points</h3>
                 <span class="pill" data-role="state" data-state="empty">Not saved yet</span>
             </div>
+            <p>You chose to score log-normal questions on the log scale, and that is now built. It changes the points on the reveal of the two log-normal questions above: <strong>Huge number</strong> and <strong>A few thousand</strong>.</p>
+            <p>Play both again. Try a guess ten times too low, then one ten times too high with the same factor: the two now score the same.</p>
             <fieldset>
-                <legend>Could you answer inside 30 seconds with one thumb?</legend>
+                <legend>Do the points on those two reveals make sense?</legend>
                 <div class="choices">
-                    <label class="choice"><input type="radio" name="thumb" id="thumb-yes" value="yes"><span>Yes</span></label>
-                    <label class="choice"><input type="radio" name="thumb" id="thumb-mostly" value="mostly"><span>Mostly</span></label>
-                    <label class="choice"><input type="radio" name="thumb" id="thumb-no" value="no"><span>No</span></label>
-                </div>
-            </fieldset>
-            <fieldset>
-                <legend>Did the keyboard hide anything you needed?</legend>
-                <div class="choices">
-                    <label class="choice"><input type="radio" name="kb" id="kb-no" value="no"><span>No</span></label>
-                    <label class="choice"><input type="radio" name="kb" id="kb-yes" value="yes"><span>Yes</span></label>
-                </div>
-                <div class="field">
-                    <label class="hint" for="kb-what">If yes, what did it hide?</label>
-                    <input type="text" id="kb-what" autocomplete="off">
-                </div>
-            </fieldset>
-            <fieldset>
-                <legend>Did the decimal comma work?</legend>
-                <p class="hint">Type a guess like 12,5.</p>
-                <div class="choices">
-                    <label class="choice"><input type="radio" name="comma" id="comma-yes" value="yes"><span>Yes</span></label>
-                    <label class="choice"><input type="radio" name="comma" id="comma-no" value="no"><span>No</span></label>
-                    <label class="choice"><input type="radio" name="comma" id="comma-untried" value="not tried"><span>Did not try</span></label>
-                </div>
-            </fieldset>
-            <fieldset>
-                <legend>Did the +/&minus; button work?</legend>
-                <p class="hint">It is on the Practice and Below zero questions.</p>
-                <div class="choices">
-                    <label class="choice"><input type="radio" name="sign" id="sign-yes" value="yes"><span>Yes</span></label>
-                    <label class="choice"><input type="radio" name="sign" id="sign-no" value="no"><span>No</span></label>
-                    <label class="choice"><input type="radio" name="sign" id="sign-untried" value="not tried"><span>Did not try</span></label>
+                    <label class="choice"><input type="radio" name="look" id="look-yes" value="yes"><span>Yes</span></label>
+                    <label class="choice"><input type="radio" name="look" id="look-no" value="no"><span>No</span></label>
+                    <label class="choice"><input type="radio" name="look" id="look-unsure" value="not sure"><span>Not sure</span></label>
                 </div>
             </fieldset>
             <div class="field">
-                <label class="label" for="confusing">Anything confusing?</label>
-                <textarea id="confusing" rows="3"></textarea>
+                <label class="label" for="look-note">A note, if you like</label>
+                <textarea id="look-note" rows="3"></textarea>
             </div>
             <div class="save-row">
                 <button type="submit" class="btn" data-role="save" disabled>Save this part</button>
@@ -304,6 +307,7 @@
                 <h3><span class="letter">B</span> Which 19 January questions should be log-normal?</h3>
                 <span class="pill" data-role="state" data-state="empty">Not saved yet</span>
             </div>
+            <p><strong>No hurry.</strong> This can wait until you have chosen the questions for 19 January.</p>
             <p>Rule of thumb: if sensible guesses could differ by more than about a factor of five, mark the question log-normal. Players then give a best guess and a &ldquo;times or divide by&rdquo; factor instead of a plus-or-minus.</p>
             <p>The one line to add to such a question in the quiz file:</p>
             <pre><code>Distribution: lognormal</code></pre>
@@ -316,80 +320,173 @@
                 <span class="save-msg" data-role="message" role="alert"></span>
             </div>
         </form>
+    </section>
 
-        <form class="ask" id="ask-practice-wording" data-doc="practice-wording" novalidate>
-            <div class="ask-head">
-                <h3><span class="letter">C</span> The practice question</h3>
-                <span class="pill" data-role="state" data-state="empty">Not saved yet</span>
-            </div>
-            <fieldset>
-                <legend>Which question should open the night?</legend>
-                <div class="choices stack">
-                    <label class="choice"><input type="radio" name="practice" id="practice-stadium" value="stadium">
-                        <span class="choice-text"><span id="practice-stadium-text">How tall is the tower of the Helsinki Olympic Stadium, in metres?</span>
-                        <span class="choice-note">72.71&nbsp;m. The popular story ties the height to Matti J&auml;rvinen&rsquo;s 1932 Olympic javelin throw. World Athletics has disputed that story, so the factoid would say &ldquo;the story goes&rdquo;. This is the practice question in the demo above.</span></span></label>
-                    <label class="choice"><input type="radio" name="practice" id="practice-piano" value="piano">
-                        <span class="choice-text"><span id="practice-piano-text">How many keys does a standard piano have?</span>
-                        <span class="choice-note">88.</span></span></label>
-                    <label class="choice"><input type="radio" name="practice" id="practice-football" value="football">
-                        <span class="choice-text"><span id="practice-football-text">How many minutes does a regular football match last, without stoppage time?</span>
-                        <span class="choice-note">90.</span></span></label>
-                    <label class="choice"><input type="radio" name="practice" id="practice-own" value="own">
-                        <span class="choice-text"><span>My own</span></span></label>
+    <section class="tk" id="decided" aria-labelledby="decided-heading">
+        <h2 id="decided-heading"><span class="num"></span> Decided</h2>
+        <p>What you answered on 28 December, and what came of it.</p>
+        <ul class="decided-list">
+            <li class="decided" id="decided-phone-test" data-decided='{"oneThumb":"yes","keyboardHidSomething":"no","keyboardHidWhat":"","decimalComma":"yes","plusMinusButton":"yes","confusing":""}'>
+                <div class="ask-head">
+                    <h3><span class="letter">A</span> The screen on your iPhone</h3>
+                    <span class="pill" data-role="decided-state" data-state="met">Decided</span>
                 </div>
+                <p><strong>It worked on your iPhone on 28 December.</strong> You answered inside 30 seconds with one thumb, the keyboard hid nothing, and the decimal comma and the +/&minus; button both worked. The screen stays as it is.</p>
+                <p class="hint" data-role="decided-note" hidden></p>
+                <div class="save-row">
+                    <button type="button" class="btn quiet slim" data-role="reopen" aria-expanded="false" aria-controls="ask-phone-test">Change my answer</button>
+                </div>
+            <form class="ask inner" id="ask-phone-test" hidden data-doc="phone-test" novalidate>
+                <div class="ask-head">
+                    <h4>Your answer</h4>
+                    <span class="pill" data-role="state" data-state="empty">Not saved yet</span>
+                </div>
+                <fieldset>
+                    <legend>Could you answer inside 30 seconds with one thumb?</legend>
+                    <div class="choices">
+                        <label class="choice"><input type="radio" name="thumb" id="thumb-yes" value="yes"><span>Yes</span></label>
+                        <label class="choice"><input type="radio" name="thumb" id="thumb-mostly" value="mostly"><span>Mostly</span></label>
+                        <label class="choice"><input type="radio" name="thumb" id="thumb-no" value="no"><span>No</span></label>
+                    </div>
+                </fieldset>
+                <fieldset>
+                    <legend>Did the keyboard hide anything you needed?</legend>
+                    <div class="choices">
+                        <label class="choice"><input type="radio" name="kb" id="kb-no" value="no"><span>No</span></label>
+                        <label class="choice"><input type="radio" name="kb" id="kb-yes" value="yes"><span>Yes</span></label>
+                    </div>
+                    <div class="field">
+                        <label class="hint" for="kb-what">If yes, what did it hide?</label>
+                        <input type="text" id="kb-what" autocomplete="off">
+                    </div>
+                </fieldset>
+                <fieldset>
+                    <legend>Did the decimal comma work?</legend>
+                    <p class="hint">Type a guess like 12,5.</p>
+                    <div class="choices">
+                        <label class="choice"><input type="radio" name="comma" id="comma-yes" value="yes"><span>Yes</span></label>
+                        <label class="choice"><input type="radio" name="comma" id="comma-no" value="no"><span>No</span></label>
+                        <label class="choice"><input type="radio" name="comma" id="comma-untried" value="not tried"><span>Did not try</span></label>
+                    </div>
+                </fieldset>
+                <fieldset>
+                    <legend>Did the +/&minus; button work?</legend>
+                    <p class="hint">It is on the Practice and Below zero questions.</p>
+                    <div class="choices">
+                        <label class="choice"><input type="radio" name="sign" id="sign-yes" value="yes"><span>Yes</span></label>
+                        <label class="choice"><input type="radio" name="sign" id="sign-no" value="no"><span>No</span></label>
+                        <label class="choice"><input type="radio" name="sign" id="sign-untried" value="not tried"><span>Did not try</span></label>
+                    </div>
+                </fieldset>
                 <div class="field">
-                    <label class="hint" for="practice-own-text">Your own practice question</label>
-                    <input type="text" id="practice-own-text" autocomplete="off">
+                    <label class="label" for="confusing">Anything confusing?</label>
+                    <textarea id="confusing" rows="3"></textarea>
                 </div>
-            </fieldset>
-            <div class="field">
-                <p class="label" id="coaching-label">The line shown under the practice question</p>
-                <blockquote id="coaching-line">[[COACHING_LINE]]</blockquote>
-                <label class="hint" for="coaching-reword">Your wording. Leave it empty to keep the line as it is.</label>
-                <textarea id="coaching-reword" rows="3"></textarea>
-            </div>
-            <div class="save-row">
-                <button type="submit" class="btn" data-role="save" disabled>Save this part</button>
-                <span class="save-msg" data-role="message" role="alert"></span>
-            </div>
-        </form>
-
-        <form class="ask" id="ask-low-guess-scoring" data-doc="low-guess-scoring" novalidate>
-            <div class="ask-head">
-                <h3><span class="letter">D</span> One scoring decision</h3>
-                <span class="pill" data-role="state" data-state="empty">Not saved yet</span>
-            </div>
-            <p>On a log-normal question a very low guess is cheap. The score is measured in the question&rsquo;s own units, so a guess near zero can never be further off than the answer itself.</p>
-            <p>On the Intel 4004 question (answer [[LOW_GUESS_ANSWER]], Scale [[LOW_GUESS_SCALE]]):</p>
-            <ul class="example">
-                <li>1 &times;&divide; 1.1 scores <b>[[LOW_GUESS_LOW_POINTS]]</b> points</li>
-                <li>[[LOW_GUESS_HIGH]] &times;&divide; 3 scores <b>[[LOW_GUESS_HIGH_POINTS]]</b> points</li>
-            </ul>
-            <p>Ten times too high loses nearly everything, while a guess of 1 keeps more than half. A normal question behaves the same way today.</p>
-            <fieldset>
-                <legend>What should happen?</legend>
-                <div class="choices stack">
-                    <label class="choice"><input type="radio" name="lowguess" id="lowguess-leave" value="leave">
-                        <span class="choice-text"><span id="lowguess-leave-text">Leave it as it is</span></span></label>
-                    <label class="choice"><input type="radio" name="lowguess" id="lowguess-log" value="log-scale">
-                        <span class="choice-text"><span id="lowguess-log-text">Score log-normal questions on the log scale</span>
-                        <span class="choice-note">Ten times too low and ten times too high then cost the same.</span></span></label>
+                <div class="save-row">
+                    <button type="submit" class="btn" data-role="save" disabled>Save this part</button>
+                    <span class="save-msg" data-role="message" role="alert"></span>
                 </div>
-            </fieldset>
-            <div class="field">
-                <label class="label" for="lowguess-note">A note, if you like</label>
-                <textarea id="lowguess-note" rows="2"></textarea>
-            </div>
-            <div class="save-row">
-                <button type="submit" class="btn" data-role="save" disabled>Save this part</button>
-                <span class="save-msg" data-role="message" role="alert"></span>
-            </div>
-        </form>
+            </form>
+            </li>
+            <li class="decided" id="decided-practice-wording" data-decided='{"choice":"stadium","ownQuestion":"","coachingLine":""}'>
+                <div class="ask-head">
+                    <h3><span class="letter">C</span> The practice question</h3>
+                    <span class="pill" data-role="decided-state" data-state="met">Decided</span>
+                </div>
+                <p><strong>It stays the Helsinki Olympic Stadium tower</strong>, with the coaching line as it is. It now opens the sample quiz, and it is the Practice round in the demo above.</p>
+                <p class="hint" data-role="decided-note" hidden></p>
+                <div class="save-row">
+                    <button type="button" class="btn quiet slim" data-role="reopen" aria-expanded="false" aria-controls="ask-practice-wording">Change my answer</button>
+                </div>
+            <form class="ask inner" id="ask-practice-wording" hidden data-doc="practice-wording" novalidate>
+                <div class="ask-head">
+                    <h4>Your answer</h4>
+                    <span class="pill" data-role="state" data-state="empty">Not saved yet</span>
+                </div>
+                <fieldset>
+                    <legend>Which question should open the night?</legend>
+                    <div class="choices stack">
+                        <label class="choice"><input type="radio" name="practice" id="practice-stadium" value="stadium">
+                            <span class="choice-text"><span id="practice-stadium-text">How tall is the tower of the Helsinki Olympic Stadium, in metres?</span>
+                            <span class="choice-note">72.71&nbsp;m. The popular story ties the height to Matti J&auml;rvinen&rsquo;s 1932 Olympic javelin throw. World Athletics has disputed that story, so the factoid would say &ldquo;the story goes&rdquo;. This is the practice question in the demo above.</span></span></label>
+                        <label class="choice"><input type="radio" name="practice" id="practice-piano" value="piano">
+                            <span class="choice-text"><span id="practice-piano-text">How many keys does a standard piano have?</span>
+                            <span class="choice-note">88.</span></span></label>
+                        <label class="choice"><input type="radio" name="practice" id="practice-football" value="football">
+                            <span class="choice-text"><span id="practice-football-text">How many minutes does a regular football match last, without stoppage time?</span>
+                            <span class="choice-note">90.</span></span></label>
+                        <label class="choice"><input type="radio" name="practice" id="practice-own" value="own">
+                            <span class="choice-text"><span>My own</span></span></label>
+                    </div>
+                    <div class="field">
+                        <label class="hint" for="practice-own-text">Your own practice question</label>
+                        <input type="text" id="practice-own-text" autocomplete="off">
+                    </div>
+                </fieldset>
+                <div class="field">
+                    <p class="label" id="coaching-label">The line shown under the practice question</p>
+                    <blockquote id="coaching-line">[[COACHING_LINE]]</blockquote>
+                    <label class="hint" for="coaching-reword">Your wording. Leave it empty to keep the line as it is.</label>
+                    <textarea id="coaching-reword" rows="3"></textarea>
+                </div>
+                <div class="save-row">
+                    <button type="submit" class="btn" data-role="save" disabled>Save this part</button>
+                    <span class="save-msg" data-role="message" role="alert"></span>
+                </div>
+            </form>
+            </li>
+            <li class="decided" id="decided-low-guess-scoring" data-decided='{"choice":"log-scale","note":""}'>
+                <div class="ask-head">
+                    <h3><span class="letter">D</span> Scoring log-normal questions</h3>
+                    <span class="pill" data-role="decided-state" data-state="met">Decided</span>
+                </div>
+                <p><strong>They are now scored on the log scale.</strong> A guess ten times too low costs the same as one ten times too high, a very low guess is no longer cheap, and <code>Scale</code> on such a question is now a factor.</p>
+                <div class="table-wrap">
+                    <table class="scores">
+                        <caption>Points on the Intel 4004 question in the demo (answer [[SAMPLE_ANSWER]])</caption>
+                        <thead><tr><th scope="col">Guess</th><th scope="col">Before<br><span class="th-note">Scale [[OLD_SCALE]]</span></th><th scope="col">Now<br><span class="th-note">Scale [[NEW_SCALE]]</span></th></tr></thead>
+                        <tbody>
+[[SCORING_ROWS]]
+                        </tbody>
+                    </table>
+                </div>
+                <p class="hint" data-role="decided-note" hidden></p>
+                <div class="save-row">
+                    <button type="button" class="btn quiet slim" data-role="reopen" aria-expanded="false" aria-controls="ask-low-guess-scoring">Change my answer</button>
+                </div>
+            <form class="ask inner" id="ask-low-guess-scoring" hidden data-doc="low-guess-scoring" novalidate>
+                <div class="ask-head">
+                    <h4>Your answer</h4>
+                    <span class="pill" data-role="state" data-state="empty">Not saved yet</span>
+                </div>
+                <p>The log scale is built and is how the demo above scores. Changing this answer asks Claude to put the old rule back.</p>
+                <fieldset>
+                    <legend>How should log-normal questions be scored?</legend>
+                    <div class="choices stack">
+                        <label class="choice"><input type="radio" name="lowguess" id="lowguess-log" value="log-scale">
+                            <span class="choice-text"><span id="lowguess-log-text">Score log-normal questions on the log scale</span>
+                            <span class="choice-note">As now. Ten times too low and ten times too high cost the same.</span></span></label>
+                        <label class="choice"><input type="radio" name="lowguess" id="lowguess-leave" value="leave">
+                            <span class="choice-text"><span id="lowguess-leave-text">Score them in the question&rsquo;s own units, as before</span>
+                            <span class="choice-note">A very low guess is then cheap again: see &ldquo;Before&rdquo; in the table above.</span></span></label>
+                    </div>
+                </fieldset>
+                <div class="field">
+                    <label class="label" for="lowguess-note">A note, if you like</label>
+                    <textarea id="lowguess-note" rows="2"></textarea>
+                </div>
+                <div class="save-row">
+                    <button type="submit" class="btn" data-role="save" disabled>Save this part</button>
+                    <span class="save-msg" data-role="message" role="alert"></span>
+                </div>
+            </form>
+            </li>
+        </ul>
 
         <div class="ask" id="copy-block">
             <div class="save-row">
                 <button type="button" class="btn quiet" id="copy-answers">Copy my answers</button>
-                <span class="small muted" id="copy-msg" role="status">Copies all four parts as plain text, to paste to Claude.</span>
+                <span class="small muted" id="copy-msg" role="status">Copies all five parts as plain text, to paste to Claude.</span>
             </div>
             <div id="copy-box" hidden>
                 <label class="hint" for="copy-text">Your answers as text</label>
@@ -400,7 +497,7 @@
     </section>
 
     <section class="tk" id="status" aria-labelledby="status-heading">
-        <h2 id="status-heading"><span class="num">3</span> Where the work stands</h2>
+        <h2 id="status-heading"><span class="num"></span> Where the work stands</h2>
         <p id="status-summary"></p>
         <dl class="facts" id="status-facts"></dl>
         <h3>Targets</h3>
@@ -411,25 +508,16 @@
     </section>
 
     <section class="tk" id="night" aria-labelledby="night-heading">
-        <h2 id="night-heading"><span class="num">4</span> Using it at the event</h2>
+        <h2 id="night-heading"><span class="num"></span> Using it at the event</h2>
         <ul class="steps">
             <li>A question becomes log-normal with <code>Distribution: lognormal</code>. Its answer must be above zero.</li>
             <li>A warm-up question is marked <code>Practice: yes</code>. It is scored and shown, and never counts in the standings.</li>
-            <li>On a log-normal question the checker&rsquo;s <code>Sigma</code> is the well-informed factor: 3 means &ldquo;within a factor of three&rdquo;.</li>
-            <li>Check the quiz before the night. Where a question has a <code>Sigma</code>, the checker warns when its <code>Scale</code> is off and suggests a better one; <code>-v</code> shows the simulated room:</li>
+            <li>On a log-normal question <code>Sigma</code> and <code>Scale</code> are both factors. <code>Sigma: 3</code> means a well-informed player is within a factor of three. <code>Scale: 5</code> means a sure guess that is five times out keeps about 37 of 100 points.</li>
+            <li><strong>Changed on 28 December:</strong> a quiz file written before then, with a large <code>Scale</code> such as [[OLD_SCALE]] on a log-normal question, still loads but is far too generous. On the question below, a guess ten times out would score [[OLD_FILE_POINTS]] points instead of [[NEW_FILE_POINTS]].</li>
+            <li>Check the quiz before the night. Where a question has a <code>Sigma</code>, the checker warns when its <code>Scale</code> is off and suggests the factor to use; <code>-v</code> shows the simulated room:</li>
         </ul>
         <pre><code>just check-quiz &lt;slug&gt; -v</code></pre>
-        <pre><code>Question: How many keys does a standard piano have?
-Answer: 88
-Unit: keys
-Practice: yes
-
-Question: How many transistors did the Intel 4004 have?
-Answer: 2300
-Unit: transistors
-Distribution: lognormal
-Sigma: 3
-Scale: 4000</code></pre>
+        <pre><code>[[EVENT_EXAMPLE]]</code></pre>
     </section>
 
     <footer class="tk foot">
