@@ -1,4 +1,8 @@
-"""The held-out quiz: practice first, then a naturally negative normal question, then lognormal."""
+"""The held-out quiz: practice first, then a naturally negative normal question, then lognormal.
+
+The lognormal question's Scale is a factor: 10 is the ratio of the ends of the 68% range (about
+f squared) of a player who knows the answer to within a factor of 3, who then earns about 75.
+"""
 
 SLUG = "heldoutflow"
 
@@ -21,10 +25,16 @@ Factoid: Yakutsk is built on continuous permafrost.
 Question: How many transistors are on the Apple M1 chip?
 Answer: 16000000000
 Unit: transistors
-Scale: 6000000000
+Scale: 10
 Distribution: lognormal
 Factoid: It was the first Mac chip Apple designed itself.
 """
+
+SCORING = {  # question: (distribution, answer, Scale), as in TEXT, for independent points
+    PRACTICE: ("normal", 206, 30),
+    NORMAL_Q: ("normal", -38.6, 8),
+    LOGNORMAL_Q: ("lognormal", 16_000_000_000, 10),
+}
 
 QUESTION_TEXT = {
     PRACTICE: "adult human",

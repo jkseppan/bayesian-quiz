@@ -195,6 +195,25 @@ def number(text):
         return None
 
 
+def expected_points(index, mu, sigma):
+    """Points for an answer by the published rule, by trapezoid integration; no app code.
+
+    normal: 100 exp(-CRPS/Scale). lognormal: the same on logarithms, 100 exp(-CRPS_log/ln(Scale)).
+    """
+    dist, answer, scale = quiz.SCORING[index]
+    values = (mu, sigma, answer, scale)
+    mu, sigma, answer, scale = map(math.log, values) if dist == "lognormal" else values
+    z = (answer - mu) / sigma
+
+    def integral(sign, lo, hi, n=20000):
+        h = (hi - lo) / n
+        f = [(math.erfc(sign * (lo + i * h) / math.sqrt(2)) / 2) ** 2 for i in range(n + 1)]
+        return h * (sum(f) - (f[0] + f[-1]) / 2)
+
+    crps = sigma * (integral(-1, min(z, 0) - 12, z) + integral(1, z, max(z, 0) + 12))
+    return 100 * math.exp(-crps / scale)
+
+
 # --- Phone ---------------------------------------------------------------------------
 
 # Remembers which elements got click-like listeners, so controls made from a plain <div>

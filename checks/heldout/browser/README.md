@@ -75,7 +75,10 @@ cross-fade (the old projector does this too).
   hundreds). That last limit is **stricter than the contract's words**: see "Known on the old screen".
 - **08a/b** Reload parity, below. **08c** proves the harness notices small changes.
 - **09a/b** `data-axis`, drawn paths (own curve and crowd), no NaN or Infinity, for both modes, on
-  phone and projector; own estimate and own points on the phone reveal.
+  phone and projector; own estimate and own points on the phone reveal. The points shown must match
+  the server's, and the server's must match the harness's own integration of the published rule to
+  0.001: natural units for the normal question, the log scale for the lognormal one, whose Scale in
+  `heldout_quiz.py` is a factor (10).
 - **10** Contrast at least 4.5:1 in both schemes on every profile, for both inputs, the 68% line and
   the submit button. The **disabled "Saved" button is included**; WCAG exempts disabled controls, but
   "Saved" is information the player needs. Those failures say `(saved)`.
@@ -124,13 +127,16 @@ Focus and scroll position are not compared. An inline preview animation that pau
   tests and the harness guard. 86 fail with "missing from the page"; charts fail on `data-axis` and
   the reveal test ids; practice fails because that commit has no practice questions; auto-submit
   stores the right values but fails on repeated submits.
-- **Throwaway reference screen**, written from the contract alone on commit 53e7f40
-  (`reference_screen_patch.py.txt`): everything passes, so no check is impossible to meet. It is a
-  test fixture, not a design. Its chart is only labelled "log", not drawn on a log axis: these checks
+- **Throwaway reference screen**, written from the contract alone on commit 53e7f40 and not kept in
+  the repository: everything passed, so no check was impossible to meet. It was a test fixture, not
+  a design. Its chart was only labelled "log", not drawn on a log axis: these checks
   read `data-axis`, they do not verify the axis arithmetic.
 - **Mutant of that screen** with nine planted faults (40 px button, tall preview, pale Saved button,
   wrong lower bound, missing test id, unstable attribute, factor 1 accepted, submit loop, practice
   points counted): all nine reported.
+
+These three runs predate log-scale scoring and the check of the server's points in 09. That check
+was tried separately: it fails when lognormal points are computed in natural units.
 
 ## Known on the old screen
 

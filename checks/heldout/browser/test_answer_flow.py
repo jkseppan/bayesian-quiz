@@ -17,6 +17,7 @@ from harness import (
     SIGMA,
     Projector,
     Thumb,
+    expected_points,
     number,
     set_duration,
 )
@@ -704,6 +705,12 @@ def test_09a_charts_phone(phone, checks):
             checks.that(
                 shown and abs(number(shown[0]) - points) <= 0.51,
                 f"{where}: own points read {text!r}, server has {points:.2f}",
+            )
+            want = expected_points(index, number(mu), number(sigma))
+            checks.that(
+                abs(points - want) <= 0.001,
+                f"{where}: server has {points:.3f} points for {mu} and {sigma}, "
+                f"independent scoring gives {want:.3f}",
             )
         if phone.page.locator('[data-testid="own-estimate"]').count():
             text = phone.text('[data-testid="own-estimate"]')

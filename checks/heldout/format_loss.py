@@ -6,8 +6,17 @@
 """Points a well-informed player loses to the input format on order-of-magnitude questions.
 
 The truth is a draw from the player's belief. A report R earns, on average,
-E_{y~belief} 100 exp(-CRPS(R, y) / Scale). "Ideal" reports the belief itself, unrounded.
-The new format's report is typed as strings, POSTed to the real app and read back.
+E_{y~belief} 100 exp(-CRPS_log(R, y) / ln(Scale)), with CRPS_log taken over u = ln x.
+"Ideal" reports the belief itself, unrounded. The log-normal format's report is typed as
+strings, POSTed to the real app and read back.
+
+Scale is a factor. An honest log-normal player with factor f has mean CRPS_log = ln(f)/sqrt(pi),
+so with Scale = f^2 the exponent averages 1/(2 sqrt(pi)) = 0.28: about 75 points whatever f is.
+f^2 is the ratio of the ends of the 68% range. Each question gets that ratio, rounded (in logs)
+to the ladder of round factors an author would write.
+
+The same questions are also played in normal mode (mean and sd), which the app scores in natural
+units. That player is measured under the normal rule, with a natural-unit Scale of its own.
 
 All scoring here is independent of the app (numerical integration over a fine grid in ln x);
 the app's own points are then compared with it on each question's actual answer.
@@ -18,18 +27,21 @@ import asyncio
 import math
 import os
 import sys
+from itertools import pairwise
 from pathlib import Path
 
 os.environ.setdefault("QUIZMASTER_PASS", "heldout")
 sys.path.insert(0, str(Path(os.environ.get("BQ_REPO", ".")).resolve() / "src"))
 
 import numpy as np
+from scipy.integrate import quad
 from scipy.optimize import brentq, minimize
 from scipy.special import ndtr
 
 HERE = Path(__file__).parent
 PASS_PERCENT = 1.0
-IDEAL_POINTS = 75.0
+IDEAL_POINTS = 75.0  # what the normal-mode comparison's natural-unit Scale is set to give
+LADDER = (1.5, 2, 3, 5, 10, 20, 30, 50, 100, 200, 300, 500, 1000)  # round factors for Scale
 SLUG = "heldout_oom"
 
 
@@ -87,11 +99,18 @@ class Belief:
         f = lambda u: sum(w * ndtr((u - m) / s) for w, m, s in self.comps) - q  # noqa: E731
         return math.exp(brentq(f, self.u[0], self.u[-1], xtol=1e-13))
 
-    def crps_of(self, comps):
-        """CRPS of a log-space mixture at every grid point: integral of (F - 1{x>=y})^2 dx."""
+    def crps_log_of(self, comps):
+        """CRPS_log of a log-space mixture at each grid point: integral of (F - 1{u>=ln y})^2 du."""
+        return self._crps(comps, 1.0)
+
+    def crps_natural_of(self, comps):
+        """The same report's CRPS in the question's own units: the integral over dx = x du."""
+        return self._crps(comps, self.x)
+
+    def _crps(self, comps, weight):
         cdf = sum(w * ndtr((self.u - m) / s) for w, m, s in comps)
         sf = sum(w * ndtr((m - self.u) / s) for w, m, s in comps)
-        left, right = cdf**2 * self.x, sf**2 * self.x  # dx = x du
+        left, right = cdf**2 * weight, sf**2 * weight
         cum = lambda f: np.concatenate(  # noqa: E731
             ([0.0], np.cumsum((f[1:] + f[:-1]) * self.h / 2)))
         right_total = cum(right[::-1])[::-1]
@@ -102,8 +121,26 @@ class Belief:
         phi = np.exp(-z * z / 2) / math.sqrt(2 * math.pi)
         return sd * (z * (2 * ndtr(z) - 1) + 2 * phi - 1 / math.sqrt(math.pi))
 
-    def points(self, crps, scale):
-        return float(100 * np.sum(self.p * np.exp(-crps / scale)))
+    def points(self, crps, unit):
+        """Expected points; `unit` is Scale for a natural-unit CRPS, ln(Scale) for CRPS_log."""
+        return float(100 * np.sum(self.p * np.exp(-crps / unit)))
+
+
+def log_rule(m, f, y, scale):
+    """Points of one log-normal answer, by adaptive quadrature: shares no code with the grid."""
+    mu, s, w = math.log(m), math.log(f), math.log(y)
+    below = lambda u: ndtr((u - mu) / s) ** 2  # noqa: E731
+    above = lambda u: ndtr((mu - u) / s) ** 2  # noqa: E731
+    total = 0.0
+    for g, lo, hi in ((below, min(mu, w) - 12 * s, w), (above, w, max(mu, w) + 12 * s)):
+        cuts = sorted({lo, hi, *(c for k in range(-8, 9, 2) if lo < (c := mu + k * s) < hi)})
+        total += sum(quad(g, a, b, epsabs=1e-13, epsrel=1e-12)[0]
+                     for a, b in pairwise(cuts))
+    return 100 * math.exp(-total / math.log(scale))
+
+
+def round_factor(value):
+    return min(LADDER, key=lambda k: abs(math.log(k / value)))
 
 
 def two_digits(value):
@@ -113,7 +150,7 @@ def two_digits(value):
 
 
 def best_normal(b, scale):
-    """Maximise expected points over mean and sd, from several starts."""
+    """Maximise expected points under the normal (natural-unit) rule, from several starts."""
     med, lo, hi = b.quantile(0.5), b.quantile(0.16), b.quantile(0.84)
 
     def loss(p):
@@ -130,7 +167,7 @@ def best_normal(b, scale):
 def best_lognormal(b, scale):
     """Expected points of the best lognormal report: what the format could earn at most."""
     def loss(p):
-        return -b.points(b.crps_of([(1.0, p[0], math.exp(p[1]))]), scale)
+        return -b.points(b.crps_log_of([(1.0, p[0], math.exp(p[1]))]), math.log(scale))
 
     start = [math.log(b.quantile(0.5)),
              math.log(math.log(b.quantile(0.84) / b.quantile(0.16)) / 2)]
@@ -141,15 +178,18 @@ def prepare():
     rows = []
     for name, unit, comps, z, why in QUESTIONS:
         b = Belief(comps)
-        own = b.crps_of(comps)
-        scale = brentq(lambda s, b=b, own=own: b.points(own, s) - IDEAL_POINTS,
-                       own.min() / 10, 1e3 * float(np.sum(b.p * own)))
-        scale = float(f"{scale:.2e}")  # as an author would write it
+        own = b.crps_natural_of(comps)
+        natural = brentq(lambda s, b=b, own=own: b.points(own, s) - IDEAL_POINTS,
+                         own.min() / 10, 1e3 * float(np.sum(b.p * own)))
+        natural = float(f"{natural:.2e}")  # as an author would write it
         lo, med, hi = b.quantile(0.16), b.quantile(0.5), b.quantile(0.84)
+        scale = round_factor(hi / lo)
         rows.append({
             "name": name, "unit": unit, "why": why, "belief": b, "scale": scale,
+            "natural_scale": natural, "natural_ideal": b.points(own, natural),
             "answer": float(f"{b.quantile(float(ndtr(z))):.3e}"),
-            "ideal": b.points(own, scale), "lo": lo, "median": med, "hi": hi,
+            "ideal": b.points(b.crps_log_of(comps), math.log(scale)),
+            "lo": lo, "median": med, "hi": hi,
             "typed": (two_digits(med), two_digits(math.sqrt(hi / lo))),
         })
     return rows
@@ -199,32 +239,56 @@ def stored_as_lognormal(est):
         and est.mu > 0 and est.sigma > 1
 
 
+MOTIVATING = {"answer": 2300.0, "scale": 10}  # Scale: a player with factor 3 is well informed
+MOTIVATING_GUESSES = {("1", "1.1"): 3.55, ("23000", "3"): 47.85}  # typed -> points expected
+
+
+def run_motivating():
+    """The organiser's case through the app: absurdly low and sure, against ten times too high."""
+    rows = [{"name": f"Transistors {i}", "unit": "transistors", **MOTIVATING}
+            for i in range(len(MOTIVATING_GUESSES))]
+    app = App(rows, slug="heldout_motivating")
+    out = []
+    for i, (mu, sigma) in enumerate(MOTIVATING_GUESSES):
+        app.to(i, app.phase.QUESTION_ACTIVE)
+        status, _ = app.post(mu, sigma)
+        assert status == 200
+        app.to(i, app.phase.REVEAL_ANSWER)
+        mine = log_rule(float(mu), float(sigma), MOTIVATING["answer"], MOTIVATING["scale"])
+        out.append({"typed": (mu, sigma), "mine": mine, "app": app.player.scores[i]})
+    return out
+
+
 def run():
     rows = prepare()
     app = App(rows)
     for i, r in enumerate(rows):
-        b, scale = r["belief"], r["scale"]
+        b, unit = r["belief"], math.log(r["scale"])
         app.to(i, app.phase.QUESTION_ACTIVE)
         r["status"], est = app.post(*r["typed"])
         r["stored"] = est
-        r["new_loss"] = r["score_gap"] = r["new_crps"] = math.nan
-        own = b.crps_of(b.comps)
-        excess = lambda c, b=b, own=own: 100 * float(  # noqa: E731
+        r["new_loss"] = r["score_gap"] = r["new_crps"] = r["new_natural_crps"] = math.nan
+        excess = lambda c, own, b=b: 100 * float(  # noqa: E731
             np.sum(b.p * c) / np.sum(b.p * own) - 1)
+        own_log, own_natural = b.crps_log_of(b.comps), b.crps_natural_of(b.comps)
         if stored_as_lognormal(est):
-            crps = b.crps_of([(1.0, math.log(est.mu), math.log(est.sigma))])
-            r["new_loss"] = 100 * (1 - b.points(crps, scale) / r["ideal"])
-            r["new_crps"] = excess(crps)
+            typed = [(1.0, math.log(est.mu), math.log(est.sigma))]
+            crps = b.crps_log_of(typed)
+            r["new_loss"] = 100 * (1 - b.points(crps, unit) / r["ideal"])
+            r["new_crps"] = excess(crps, own_log)
+            r["new_natural_crps"] = excess(b.crps_natural_of(typed), own_natural)
             app.to(i, app.phase.REVEAL_ANSWER)
-            mine = 100 * math.exp(-np.interp(math.log(r["answer"]), b.u, crps) / scale)
-            r["score_gap"] = abs(app.player.scores[i] - mine)
+            r["mine"] = 100 * math.exp(-np.interp(math.log(r["answer"]), b.u, crps) / unit)
+            r["app"] = app.player.scores[i]
+            r["score_gap"] = abs(r["app"] - r["mine"])
         loss = lambda m, s: 100 * (  # noqa: E731
-            1 - b.points(b.crps_of_normal(m, s), scale) / r["ideal"])  # noqa: B023
-        r["best_loss"] = loss(*best_normal(b, scale))
+            1 - b.points(b.crps_of_normal(m, s), r["natural_scale"])  # noqa: B023
+            / r["natural_ideal"])  # noqa: B023
+        r["best_loss"] = loss(*best_normal(b, r["natural_scale"]))
         natural = r["median"], (r["hi"] - r["lo"]) / 2
         r["natural_loss"] = loss(*natural)
-        r["natural_crps"] = excess(b.crps_of_normal(*natural))
-        r["best_log_loss"] = 100 * (1 - best_lognormal(b, scale) / r["ideal"])
+        r["natural_crps"] = excess(b.crps_of_normal(*natural), own_natural)
+        r["best_log_loss"] = 100 * (1 - best_lognormal(b, r["scale"]) / r["ideal"])
     return rows
 
 
@@ -232,37 +296,64 @@ def passed(r):
     return r["new_loss"] < PASS_PERCENT  # False for nan
 
 
-def report(rows):
+def report(rows, motivating):
     out = ["# Points lost to the input format", "",
-           "Loss is relative to reporting the belief itself. Pass: new format under 1%.", "",
-           "| Question | Typed | Ideal points | New format loss % | Best normal loss % "
-           "| Natural normal loss % | Pass |", "|---|---|---:|---:|---:|---:|---|"]
+           "Log-normal answers are scored on the log scale: points = 100 exp(-CRPS_log/ln(Scale)), "
+           "and Scale is a factor.", "",
+           "Loss is relative to reporting the belief itself. Pass: log-normal format under 1%.", "",
+           "| Question | Typed | Scale | Ideal points | Loss % | App's points at the answer "
+           "| Independent points | Pass |", "|---|---|---:|---:|---:|---:|---:|---|"]
     for r in rows:
-        new = f"{r['new_loss']:.3f}" if stored_as_lognormal(r["stored"]) \
-            else f"not stored as lognormal (HTTP {r['status']}, {r['stored']})"
-        out.append(f"| {r['name']} | {r['typed'][0]} x/ {r['typed'][1]} | {r['ideal']:.2f} "
-                   f"| {new} | {r['best_loss']:.2f} | {r['natural_loss']:.2f} "
-                   f"| {'yes' if passed(r) else 'NO'} |")
+        ok = stored_as_lognormal(r["stored"])
+        new = f"{r['new_loss']:.3f} | {r['app']:.3f} | {r['mine']:.3f}" if ok \
+            else f"not stored as lognormal (HTTP {r['status']}, {r['stored']}) | |"
+        out.append(f"| {r['name']} | {r['typed'][0]} x/ {r['typed'][1]} | {r['scale']} "
+                   f"| {r['ideal']:.2f} | {new} | {'yes' if passed(r) else 'NO'} |")
     out += ["", f"{sum(map(passed, rows))} of {len(rows)} pass. Largest gap between the app's "
             f"points and the independent points: {max(r['score_gap'] for r in rows):.1e}.", "",
-            "Points are 100 exp(-CRPS/Scale), which is not itself a proper score, so reporting "
-            "the belief is not exactly optimal and a small negative loss is possible. The best "
-            "normal beats the ideal reporter for this reason, and the natural normal passes the "
-            "1% mark too: the mark does not show that the new format is better than the old.", "",
-            "Mean CRPS is a proper score and does tell the formats apart. Excess over reporting "
-            "the belief itself:", "",
-            "| Question | New format, excess CRPS % | Natural normal, excess CRPS % "
-            "| Best lognormal, points loss % |", "|---|---:|---:|---:|"]
-    out += [f"| {r['name']} | {r['new_crps']:.2f} | {r['natural_crps']:.1f} "
+            "Scale is the ratio of the ends of the belief's 68% range (the square of the player's "
+            "factor), rounded to a ladder of round factors. Unrounded, that gives an honest player "
+            "about 75 points on any question; rounding spreads this a little.", "",
+            "Points are 100 exp(-CRPS_log/ln(Scale)), which is not itself a proper score, "
+            "so reporting "
+            "the belief is not exactly optimal and a small negative loss is possible.", "",
+            "## The organiser's case", "",
+            f"Answer {MOTIVATING['answer']:g}, Scale {MOTIVATING['scale']}.", "",
+            "| Typed | Independent points | App's points |", "|---|---:|---:|"]
+    out += [f"| {m['typed'][0]} x/ {m['typed'][1]} | {m['mine']:.2f} | {m['app']:.2f} |"
+            for m in motivating]
+    out += ["", "## Against answering the same questions in normal mode", "",
+            "Normal questions are still scored in the question's own units, so the points of the "
+            "two modes are no longer on one scale. The two normal losses below are measured under "
+            "the normal rule, against the ideal report under that rule, with a Scale in natural "
+            "units that gives it 75 points. They say what a mean and sd cost within "
+            "normal mode; do not "
+            "subtract them from the losses above.", "",
+            "Mean CRPS is a proper score. Its excess over reporting the belief itself is a "
+            "percentage of that mode's own ideal, so the log-scale column says how much the typed "
+            "answer loses under the rule now in force, and is not comparable with the normal "
+            "column either. The like-for-like comparison of the formats is between the two "
+            "natural-unit columns. It cannot be made on the log scale: a normal puts some "
+            "probability at or below zero, where the logarithm does not exist, and its "
+            "CRPS_log is infinite.", "",
+            "| Question | Log-normal format, log-scale excess CRPS % "
+            "| Log-normal format, natural-unit excess CRPS % "
+            "| Natural normal, natural-unit excess CRPS % | Natural normal, points loss % "
+            "| Best normal, points loss % | Best log-normal, points loss % |",
+            "|---|---:|---:|---:|---:|---:|---:|"]
+    out += [f"| {r['name']} | {r['new_crps']:.2f} | {r['new_natural_crps']:.2f} "
+            f"| {r['natural_crps']:.1f} | {r['natural_loss']:.2f} | {r['best_loss']:.2f} "
             f"| {r['best_log_loss']:.2f} |" for r in rows]
-    out.append("")
-    out += [f"- {r['name']}: {r['why']} Scale {r['scale']:g} {r['unit']}." for r in rows]
+    out += ["", "The last column is measured under the log-scale rule.", ""]
+    out += [f"- {r['name']}: {r['why']} 68% range {r['lo']:.3g} to {r['hi']:.3g}, a ratio of "
+            f"{r['hi'] / r['lo']:.1f}. Scale {r['scale']}; in normal mode {r['natural_scale']:g} "
+            f"{r['unit']}." for r in rows]
     return "\n".join(out) + "\n"
 
 
 if __name__ == "__main__":
     result = run()
-    text = report(result)
+    text = report(result, run_motivating())
     (HERE / "format_loss_report.md").write_text(text)
     print(text)
     sys.exit(not all(map(passed, result)))
