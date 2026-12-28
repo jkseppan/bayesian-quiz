@@ -67,6 +67,7 @@ textarea { width: 100%; resize: vertical; line-height: 1.45; }
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 12.5px; }
 .qid { font: 700 12.5px var(--mono); color: var(--cyan); }
 .chip { border: 1px solid var(--line); border-radius: 999px; padding: 1px 9px; color: var(--muted); }
+.chip.log { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .pill { border-radius: 999px; padding: 2px 10px; font-weight: 700; }
 .pill.verified { background: var(--good-soft); color: var(--good); }
 .pill.draft { background: var(--warn-soft); color: var(--warn); }

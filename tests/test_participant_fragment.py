@@ -60,7 +60,7 @@ def _fragment(client: TestClient, pid: str) -> str:
 
 class TestIntroSlides:
     @pytest.mark.anyio
-    async def test_slide_zero_mentions_mu_sigma(self, client: TestClient):
+    async def test_slide_zero_shows_the_answer_phrase(self, client: TestClient):
         gm = games[SLUG]
         _pid = _register(client, "Alice")
         await gm.advance_phase()  # LOBBY -> INTRO
@@ -68,10 +68,9 @@ class TestIntroSlides:
         assert gm.state.intro_slide == 0
 
         html = _fragment(client, _pid)
-        assert "Mean" in html
-        assert "Std. deviation" in html
-        assert "&#956;" in html or "μ" in html
-        assert "&#963;" in html or "σ" in html  # noqa: RUF001
+        assert "Your best guess" in html
+        assert "Give or take" in html
+        assert "68% chance between" in html
 
     @pytest.mark.anyio
     async def test_advancing_slide_changes_content(self, client: TestClient):
@@ -85,8 +84,48 @@ class TestIntroSlides:
         html_slide1 = _fragment(client, _pid)
 
         assert html_slide0 != html_slide1
-        assert "Ultimate Answer to Life" in html_slide1
-        assert "Ultimate Answer to Life" not in html_slide0
+        assert "Narrow pays" in html_slide1
+        assert "Narrow pays" not in html_slide0
+
+
+class TestQuestionActive:
+    """The answer screen; its modes and controls are covered in test_answer_screen_*.py."""
+
+    @pytest.mark.anyio
+    async def test_answer_form_has_the_contract_ids_and_hides_the_answer(self, client: TestClient):
+        gm = games[SLUG]
+        pid = _register(client, "Alice")
+        await gm.start_quiz()
+        assert gm.state.phase == GamePhase.QUESTION_ACTIVE
+
+        html = _fragment(client, pid)
+        for element_id in (
+            "participant-countdown",
+            "estimate-form",
+            "estimate-mu",
+            "estimate-sigma",
+            "answer-preview",
+            "answer-range",
+            "estimate-error",
+            "submit-btn",
+        ):
+            assert f'id="{element_id}"' in html
+        assert 'data-dist="normal"' in html
+        assert "What is the distinctive answer?" in html
+        assert "widgets" in html
+        assert DISTINCTIVE_ANSWER not in html
+
+    @pytest.mark.anyio
+    async def test_saved_answer_is_rendered_back_into_the_fields(self, client: TestClient):
+        gm = games[SLUG]
+        pid = _register(client, "Alice")
+        await gm.start_quiz()
+        await gm.submit_estimate(pid, mu=1250000.0, sigma=0.5)
+
+        html = _fragment(client, pid)
+        assert 'value="1250000"' in html  # as typed, not 1.25e+06
+        assert 'value="0.5"' in html
+        assert "Saved" in html
 
 
 class TestAnswerLeakage:

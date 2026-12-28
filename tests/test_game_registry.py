@@ -14,7 +14,7 @@ def _clear_registry():
 
 def test_creates_game_for_slug():
     gm = get_or_create_game("sample")
-    assert len(gm.state.questions) == 3
+    assert len(gm.state.questions) == 5
     assert "sample" in games
 
 

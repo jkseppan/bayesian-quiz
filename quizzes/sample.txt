@@ -1,3 +1,12 @@
+Practice: yes
+Question: How tall is the tower of the Helsinki Olympic Stadium, in metres?
+Answer: 72.71
+Unit: m
+Sigma: 15
+Scale: 25.0
+Factoid: The story goes that the height matches Matti Järvinen's winning javelin throw
+  at the 1932 Olympics. World Athletics doubts the story, but not the height.
+
 Question: How many years old is Python today?
 Answer: 35.8
 Unit: years
@@ -26,3 +35,11 @@ Answer: 125.25
 Unit: GeV
 Scale: 25.0
 Factoid: The Higgs boson was discovered in 2012 at CERN's Large Hadron Collider.
+
+Question: How many transistors did the Intel 4004, the first commercial microprocessor, have?
+Answer: 2300
+Unit: transistors
+Distribution: lognormal
+Sigma: 3
+Scale: 5
+Factoid: Intel released the 4004 in 1971. It was a 4-bit CPU.

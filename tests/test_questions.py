@@ -88,12 +88,56 @@ class TestParseQuizFile:
         qs = parse_quiz_file(text)
         assert qs[0].fun_fact == "This is a long factoid that spans multiple lines."
 
+    @pytest.mark.parametrize("name", ["lognormal", "log-normal", "Log Normal", "LOG_NORMAL"])
+    def test_lognormal_spellings(self, name):
+        [question] = parse_quiz_file(SAMPLE_QUIZ_TEXT + f"Distribution: {name}\n")
+        assert question.distribution == "lognormal"
+
+    def test_distribution_and_practice_defaults(self):
+        [question] = parse_quiz_file(SAMPLE_QUIZ_TEXT)
+        assert question.distribution == "normal"
+        assert question.practice is False
+
+    def test_unknown_distribution_is_an_error(self):
+        with pytest.raises(ValueError, match="Bad Distribution"):
+            parse_quiz_file(SAMPLE_QUIZ_TEXT + "Distribution: beta\n")
+
+    @pytest.mark.parametrize("answer", ["0", "-3", "nan"])
+    def test_lognormal_needs_a_positive_answer(self, answer):
+        with pytest.raises(ValueError, match="needs a positive Answer"):
+            parse_quiz_file(f"Question: Q\nAnswer: {answer}\nDistribution: lognormal\n")
+
+    @pytest.mark.parametrize("scale", ["1", "0.5", "0", "-2", "nan"])
+    def test_lognormal_scale_must_be_a_factor_above_one(self, scale):
+        text = f"Question: Q\nAnswer: 5\nScale: {scale}\n"
+        assert len(parse_quiz_file(text)) == 1  # a normal question has no such rule
+        with pytest.raises(ValueError, match="Scale is a factor and must be more than 1"):
+            parse_quiz_file(text + "Distribution: lognormal\n")
+
+    def test_lognormal_scale_defaults_to_ten(self):
+        [question] = parse_quiz_file("Question: Q\nAnswer: 5\nDistribution: lognormal\n")
+        assert question.scale == 10.0
+
+    @pytest.mark.parametrize(
+        ("word", "practice"),
+        [("yes", True), ("True", True), ("1", True), ("no", False), ("false", False), ("0", False)],
+    )
+    def test_practice_words(self, word, practice):
+        [question] = parse_quiz_file(SAMPLE_QUIZ_TEXT + f"Practice: {word}\n")
+        assert question.practice is practice
+
+    def test_bad_practice_word_is_an_error(self):
+        with pytest.raises(ValueError, match="Bad Practice"):
+            parse_quiz_file(SAMPLE_QUIZ_TEXT + "Practice: maybe\n")
+
 
 class TestLoadQuiz:
     def test_load_sample(self):
         qs = load_quiz("sample")
-        assert len(qs) == 3
-        assert qs[0].text == "How many years old is Python today?"
+        assert len(qs) == 5
+        assert qs[0].text.startswith("How tall is the tower of the Helsinki Olympic Stadium")
+        assert [q.practice for q in qs] == [True, False, False, False, False]
+        assert qs[1].text == "How many years old is Python today?"
 
     def test_slug_case_insensitive(self):
         qs_lower = load_quiz("sample")

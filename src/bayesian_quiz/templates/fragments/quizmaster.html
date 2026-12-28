@@ -1,3 +1,4 @@
+<div hidden data-screen="{{ game.screen_key }}"></div>
 <!-- Status bar -->
 <div class="grid grid-cols-3 gap-4 mb-4 shrink-0">
     <div class="bg-slate-800 rounded-xl p-4">
@@ -10,7 +11,7 @@
     </div>
     <div class="bg-slate-800 rounded-xl p-4">
         <p class="text-slate-400 text-sm">Question</p>
-        <p class="text-xl font-mono font-semibold">{{ game.current_question_index + 1 }} / {{ game.questions | length }}</p>
+        <p class="text-xl font-mono font-semibold">{% if game.current_question and game.current_question.practice %}Practice{% else %}{{ game.question_label() | replace("Question ", "") }} / {{ game.questions | rejectattr("practice") | list | length }}{% endif %}</p>
     </div>
 </div>
 
@@ -21,8 +22,11 @@
     <p class="text-slate-300 font-mono text-2xl">{{ game.participants | length }} joined</p>
 
     {% elif game.phase.value == "intro" %}
-    <h2 class="text-lg font-semibold mb-2">CRPS Intro — Slide {{ game.intro_slide + 1 }}/{{ game.intro_slide_count }}</h2>
-    <p class="text-slate-400 text-sm">Players can still join. Projector shows the scoring explanation.</p>
+    {% from "fragments/intro_shared.html" import intro_slides %}
+    <h2 class="text-lg font-semibold mb-2">Intro &mdash; Slide {{ game.intro_slide + 1 }}/{{ game.intro_slide_count }}</h2>
+    <p class="text-slate-100 text-xl font-semibold mb-2" data-testid="intro-title">{{ intro_slides[game.intro_slide_name].title }}</p>
+    <p class="text-slate-300 mb-4" data-testid="intro-cue">{{ intro_slides[game.intro_slide_name].cue }}{% if game.intro_slide_name == "play" and game.questions and game.questions[0].practice %} Up next: a practice round that does not count; afterwards the phones show each guess at half and double the width.{% endif %}</p>
+    <p class="text-slate-400 text-sm">Players can still join. The projector and the phones show this slide.</p>
 
     {% elif game.phase.value == "question_intro" %}
     <h2 class="text-lg font-semibold mb-2">Question Intro</h2>
@@ -43,11 +47,14 @@
 
     {% elif game.phase.value == "reveal_answer" %}
     <h2 class="text-lg font-semibold mb-2">Answer Revealed</h2>
-    <p class="font-mono text-2xl text-emerald-400">{{ game.current_question.answer | fmt_number }} {{ game.current_question.unit }}</p>
+    <p class="font-mono text-2xl text-emerald-400">{{ game.current_question.answer | fmt_answer }} {{ game.current_question.unit }}</p>
     <p class="text-slate-400 text-sm mt-2">{{ game.current_question.fun_fact | mini_markup }}</p>
 
     {% elif game.phase.value == "question_scores" %}
-    <h2 class="text-lg font-semibold mb-4">Question Scores</h2>
+    <h2 class="text-lg font-semibold mb-4">{{ game.question_label() }} Scores</h2>
+    {% if game.current_question.practice %}
+    <p class="text-amber-400 text-sm mb-4">Practice round: these points do not count.</p>
+    {% endif %}
     {% set results = game.get_question_results() %}
     {% if results %}
     <div class="space-y-1">
@@ -55,7 +62,7 @@
         <div class="flex items-center gap-2 text-sm">
             <span class="text-slate-500 w-5">{{ loop.index }}.</span>
             <span class="flex-1 truncate">{{ r.nickname }}</span>
-            <span class="font-mono text-slate-400">{{ "%.1f" | format(r.mu) }}&plusmn;{{ "%.1f" | format(r.sigma) }}</span>
+            <span class="font-mono text-slate-400">{{ r | fmt_estimate }}</span>
             <span class="font-mono text-indigo-400 w-12 text-right">{{ "%.1f" | format(r.points) }}</span>
         </div>
         {% endfor %}
@@ -75,6 +82,10 @@
     </div>
 
     {% elif game.phase.value == "end" %}
+    {% if game.practice_only %}
+    <h2 class="text-lg font-semibold mb-2">Game Over</h2>
+    <p data-testid="practice-only" class="text-slate-300 mb-4">This was practice only: no points counted, so there is no ranking.</p>
+    {% else %}
     <h2 class="text-lg font-semibold mb-2">Game Over &mdash; Final Standings</h2>
     {% set medals = {1: "\U0001f947", 2: "\U0001f948", 3: "\U0001f949"} %}
     <div class="space-y-2 mb-4">
@@ -86,6 +97,7 @@
         </div>
         {% endfor %}
     </div>
+    {% endif %}
     <p class="text-slate-300">Reset to start a new game.</p>
 
     {% endif %}
@@ -100,7 +112,7 @@
     class="w-full py-4 bg-indigo-600 hover:bg-indigo-700 rounded-xl text-lg font-semibold transition-colors shrink-0"
 >
     {% if game.phase.value == "lobby" %}
-        Show CRPS Intro
+        Show Intro
     {% elif game.phase.value == "intro" %}
         {% if game.intro_slide < game.intro_slide_count - 1 %}Next Slide &rarr;{% else %}Start Quiz{% endif %}
     {% elif game.phase.value == "question_intro" %}
@@ -111,9 +123,9 @@
         Reveal Answer
     {% elif game.phase.value == "reveal_answer" %}
         Show Question Scores
-    {% elif game.phase.value == "question_scores" %}
+    {% elif game.phase.value == "question_scores" and not game.current_question.practice %}
         Show Leaderboard
-    {% elif game.phase.value == "leaderboard" %}
+    {% elif game.phase.value in ("question_scores", "leaderboard") %}
         {% if game.current_question_index < game.questions | length - 1 %}
             Next Question
         {% else %}

@@ -23,6 +23,9 @@ work out each answer yourself, from scratch, and to try to break the question.
    `cannot_determine`; say what blocked you. Never fill in a remembered value.
 5. **Wording.** Note anything a player would stumble on: unclear unit, unreadable in 8 seconds,
    a factual error in the intro, a "today" with no way to know the date.
+6. **`distribution`** only says how players answer: `normal` is a guess ± something, `lognormal`
+   a guess "times or divide by" a factor. The answer you look for is the plain number either way,
+   never its logarithm. Note in `wording` if a `lognormal` quantity could be zero or negative.
 
 ## Output
 Write `result.json` in your packet folder: a JSON array with one object per question in

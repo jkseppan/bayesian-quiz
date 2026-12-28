@@ -5,11 +5,15 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from bayesian_quiz.state import Question
+from bayesian_quiz.state import LOGNORMAL, NORMAL, Question
 
 QUIZZES_DIR = Path(__file__).parent.parent.parent / "quizzes"
 
 _SAFE_SLUG = re.compile(r"^[a-z0-9_-]{1,64}$")
+
+_DISTRIBUTION_NAMES = {"normal": NORMAL, "lognormal": LOGNORMAL}
+_YES = {"yes", "true", "1"}
+_NO = {"no", "false", "0"}
 
 
 @dataclass(frozen=True)
@@ -26,8 +30,9 @@ def parse_quiz_file(text: str) -> list[Question]:
 
     Format: RFC 822-like headers separated by blank lines.
     Required fields: Question, Answer
-    Optional fields: Unit, Scale, Factoid, Intro. Other fields are ignored, so a file can
-    carry notes such as Source next to each question.
+    Optional fields: Unit, Scale, Factoid, Intro, Distribution (normal or lognormal),
+    Practice (yes or no). On a lognormal question Scale is a factor greater than 1. Other
+    fields are ignored, so a file can carry notes such as Source next to each question.
     """
     return [question_from_block(block) for block in parse_quiz_blocks(text)]
 
@@ -49,6 +54,28 @@ def question_from_block(block: QuizBlock) -> Question:
             scale = float(fields["scale"])
         except ValueError:
             raise ValueError(f"Bad number for Scale: {fields['scale']!r} in {where}") from None
+    distribution = NORMAL
+    if "distribution" in fields:
+        name = re.sub(r"[\s_-]+", "", fields["distribution"].lower())
+        distribution = _DISTRIBUTION_NAMES.get(name)
+        if distribution is None:
+            raise ValueError(
+                f"Bad Distribution: {fields['distribution']!r} in {where}"
+                " (use normal or lognormal)"
+            )
+    if distribution == LOGNORMAL and not answer > 0:
+        raise ValueError(f"A lognormal question needs a positive Answer in {where}")
+    if distribution == LOGNORMAL and not scale > 1:
+        raise ValueError(
+            f"Bad Scale: {fields['scale']!r} in {where}"
+            " (on a lognormal question Scale is a factor and must be more than 1)"
+        )
+    practice = False
+    if "practice" in fields:
+        practice_word = fields["practice"].strip().lower()
+        if practice_word not in _YES | _NO:
+            raise ValueError(f"Bad Practice: {fields['practice']!r} in {where} (use yes or no)")
+        practice = practice_word in _YES
     return Question(
         text=fields["question"],
         answer=answer,
@@ -56,6 +83,8 @@ def question_from_block(block: QuizBlock) -> Question:
         fun_fact=fields.get("factoid", ""),
         scale=scale,
         intro=fields.get("intro", ""),
+        distribution=distribution,
+        practice=practice,
     )
 
 

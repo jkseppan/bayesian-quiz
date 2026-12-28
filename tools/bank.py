@@ -21,7 +21,24 @@ Steps (each is a subcommand; run `uv run tools/bank.py <step> --help`):
     scale      set Sigma and Scale from the panel and the room model
     build      write the quiz files and the data file for the organiser page
     sample     draw a random sample of verified questions for a final re-check
-    stats      one-screen summary
+    stats      one-screen summary, with what each flag means
+
+A question is answered in one of two ways, its `distribution` in bank.json:
+
+    normal     best guess ± give or take. The default, also when the field is missing.
+               `writer_sigma`, `sigma` and `scale` are in the unit of the answer.
+    lognormal  best guess ×÷ factor, for a positive quantity whose sensible guesses span more
+               than about a factor of five. `writer_sigma`, `sigma` and `scale` are then "times
+               or divide by" factors greater than 1.
+
+`tolerance` is an absolute difference in the unit of the answer for both. To turn a normal
+question into a lognormal one, `repair` it with a file such as
+
+    [{"id": "py-01", "action": "fix", "distribution": "lognormal", "writer_sigma": 3,
+      "reason": "guesses span orders of magnitude"}]
+
+and send it through `panel` and `scale` again. A verified question stays verified: its
+answer has not changed, only the way players give theirs.
 """
 
 import argparse
@@ -44,9 +61,11 @@ from bayesian_quiz.room import (
     simulate_room,
     suggest_scale,
 )
+from bayesian_quiz.state import DISTRIBUTIONS, LOGNORMAL, MAX_FACTOR, NORMAL
 
 REQUIRED = ("id", "theme", "question", "answer", "unit", "factoid", "method", "source", "evidence")
 DEFAULTS = {
+    "distribution": NORMAL,
     "intro": "",
     "tolerance": 0.0,
     "writer_sigma": None,
@@ -60,6 +79,23 @@ MAX_INTRO_CHARS = 400
 # A checker's number counts as the same answer if it is within the question's own tolerance,
 # or within this fraction of a well-informed player's sigma (immaterial for scoring).
 MATERIAL_FRACTION_OF_SIGMA = 0.05
+# On a lognormal question that fraction is taken in logarithms, and a wide factor would let
+# quite different numbers pass (12% out at a factor of 10). The room sees the number on the
+# projector, so beyond this ratio only the question's own tolerance can excuse a difference.
+MAX_MATERIAL_RATIO = 1.05
+
+WIDE_SIGMA = 0.6  # informed sigma as a fraction of the answer: a normal curve fits poorly above
+NARROW_FACTOR = 1.5  # below it ln(factor) < 0.41: a normal question does as well, and is simpler
+SMALLEST_COMFORTABLE_ANSWER = 0.1
+IMPLAUSIBLE_WRITER_FACTOR = 100.0  # more likely a standard deviation written by mistake
+
+FLAGS = {
+    "narrow": "lognormal, but the informed factor is below 1.5: make it a normal question",
+    "sharp": "the panel was far surer than the writer expected: an expert can nail it",
+    "small": "small numbers to type: ask in a smaller unit",
+    "surprising": "most of the panel was confidently wrong",
+    "wide": "normal, but guesses span a wide range: make it lognormal if the answer is positive",
+}
 
 
 class Bank:
@@ -92,6 +128,15 @@ def _fmt(value: float) -> str:
     return f"{value:.10g}"
 
 
+def _distribution(q: dict) -> str:
+    """How the question is answered. Questions from before the field existed are normal."""
+    return q.get("distribution") or NORMAL
+
+
+def _is_factor(value) -> bool:
+    return isinstance(value, (int, float)) and 1 < value <= MAX_FACTOR
+
+
 def _load_json(path: Path):
     try:
         return json.loads(path.read_text())
@@ -110,8 +155,19 @@ def _draft_problems(q: dict) -> list[str]:
         problems.append(f"question is {len(q['question'])} characters")
     if len(q.get("intro") or "") > MAX_INTRO_CHARS:
         problems.append(f"intro is {len(q['intro'])} characters")
+    distribution = _distribution(q)
+    if distribution not in DISTRIBUTIONS:
+        problems.append(f"distribution must be normal or lognormal, not {distribution!r}")
     sigma = q.get("writer_sigma")
-    if sigma is not None and (not isinstance(sigma, (int, float)) or sigma <= 0):
+    if distribution == LOGNORMAL:
+        if isinstance(q["answer"], (int, float)) and q["answer"] <= 0:
+            problems.append("a lognormal question needs an answer greater than 0")
+        if sigma is not None and not _is_factor(sigma):
+            problems.append(
+                "writer_sigma of a lognormal question is a \"times or divide by\" factor:"
+                " it must be greater than 1 and at most 1 million"
+            )
+    elif sigma is not None and (not isinstance(sigma, (int, float)) or sigma <= 0):
         problems.append("writer_sigma is not positive")
     if q.get("dynamic") and not q.get("as_of"):
         problems.append("dynamic without as_of")
@@ -154,6 +210,17 @@ def cmd_validate(bank: Bank, args) -> None:
                             problems.append(f"snapshot value {stored} is not the answer")
                 if "(no unit)" in str(draft.get("unit")):
                     problems.append("unit: name what is counted")
+                factor = draft.get("writer_sigma")
+                if (
+                    _distribution(draft) == LOGNORMAL
+                    and _is_factor(factor)
+                    and factor > IMPLAUSIBLE_WRITER_FACTOR
+                ):
+                    problems.append(
+                        f"writer_sigma {_fmt(factor)} is a factor on a lognormal question, not a"
+                        " standard deviation: nobody well informed is unsure by a factor of"
+                        f" more than {_fmt(IMPLAUSIBLE_WRITER_FACTOR)}"
+                    )
             if problems:
                 bad += 1
                 print(f"-- {qid}: {'; '.join(problems)}")
@@ -162,6 +229,7 @@ def cmd_validate(bank: Bank, args) -> None:
 
 
 def cmd_ingest(bank: Bank, args) -> None:
+    """Add writer drafts to the bank; --replace overwrites questions with the same id."""
     added = skipped = 0
     for path in args.drafts:
         drafts = _load_json(Path(path))
@@ -181,13 +249,16 @@ def cmd_ingest(bank: Bank, args) -> None:
             q = {**DEFAULTS, **{k: draft[k] for k in draft if k in REQUIRED or k in DEFAULTS}}
             for name in ("question", "intro", "factoid", "unit", "source", "evidence", "notes"):
                 q[name] = _one_line(q[name])
+            q["distribution"] = _distribution(q)
             q["answer"] = float(q["answer"])
             q["tolerance"] = float(q["tolerance"] or 0.0)
             fetch = bank.root / "fetch" / f"{qid}.py"
             q["fetch"] = f"fetch/{qid}.py" if q["dynamic"] and fetch.is_file() else None
             if q["dynamic"] and not q["fetch"]:
                 print(f"-- {qid}: dynamic but no fetch script; kept as a pinned-date question")
-            q.update(rev=1, status="draft", checks=[], panel=[], sigma=None, scale=None, flags=[])
+            # A replaced question gets a new rev, so packets cut from the old one are void.
+            rev = bank.questions[qid]["rev"] + 1 if qid in bank.questions else 1
+            q.update(rev=rev, status="draft", checks=[], panel=[], sigma=None, scale=None, flags=[])
             bank.questions[qid] = q
             added += 1
     bank.save()
@@ -198,8 +269,9 @@ def cmd_ingest(bank: Bank, args) -> None:
 
 
 def _blind(q: dict) -> dict:
-    """What a checker or panelist may see: the text on the projector, nothing else."""
+    """What a checker or panelist may see: what a player sees before answering, nothing else."""
     seen = {"id": q["id"], "intro": q["intro"], "question": q["question"], "unit": q["unit"]}
+    seen["distribution"] = _distribution(q)  # the phone shows which
     if q.get("dynamic") and q.get("as_of"):
         seen["today"] = q["as_of"]  # the date "today" meant when the answer was taken
     return seen
@@ -240,6 +312,7 @@ def _write_packets(bank: Bank, kind: str, name: str, questions: list[dict], size
 
 
 def cmd_packets(bank: Bank, args) -> None:
+    """Cut questions that need a fact-check into blind packets."""
     if args.ids:
         todo = [bank.questions[i] for i in args.ids]
     else:
@@ -250,12 +323,27 @@ def cmd_packets(bank: Bank, args) -> None:
     bank.save()
 
 
-def _material(q: dict) -> float:
-    sigma = q.get("sigma") or q.get("writer_sigma") or 0.0
-    return max(q["tolerance"], MATERIAL_FRACTION_OF_SIGMA * sigma, 1e-9 * abs(q["answer"]))
+def _same_answer(q: dict, value: float) -> bool:
+    """Whether a checker's number is ours, up to a difference that does not matter.
+
+    The question's own tolerance is absolute in both modes. The part that follows from the
+    informed sigma is a difference on a normal question and a ratio on a lognormal one, where
+    1000 and 1050 are as close as 1 000 000 and 1 050 000.
+    """
+    sigma = q.get("sigma") or q.get("writer_sigma")
+    miss = abs(value - q["answer"])
+    if miss <= max(q["tolerance"], 1e-9 * abs(q["answer"])):
+        return True
+    if not sigma:
+        return False
+    if _distribution(q) == LOGNORMAL:
+        limit = min(MATERIAL_FRACTION_OF_SIGMA * math.log(sigma), math.log(MAX_MATERIAL_RATIO))
+        return value > 0 and abs(math.log(value / q["answer"])) <= limit
+    return miss <= MATERIAL_FRACTION_OF_SIGMA * sigma
 
 
 def cmd_grade(bank: Bank, args) -> None:
+    """Compare the checkers' answers with ours and mark questions verified or failed."""
     folders = _load_json(bank.work / f"check-{args.round}.json") or []
     tally: Counter[str] = Counter()
     for folder in folders:
@@ -273,7 +361,7 @@ def cmd_grade(bank: Bank, args) -> None:
             value = result.get("answer")
             verdict = result.get("verdict", "cannot_determine")
             numeric = isinstance(value, (int, float)) and math.isfinite(value)
-            match = numeric and abs(value - q["answer"]) <= _material(q)
+            match = numeric and _same_answer(q, value)
             if verdict == "reproduced" and match:
                 outcome = "pass"
             elif verdict == "ambiguous":
@@ -347,6 +435,7 @@ def cmd_remarks(bank: Bank, args) -> None:
             rows.append({
                 **{k: q[k] for k in ("id", "intro", "question", "answer", "unit", "factoid",
                                      "tolerance", "source", "evidence", "notes")},
+                "distribution": _distribution(q),
                 "checker_answer": last["answer"],
                 "checker_wording": last["wording"],
                 "checker_ambiguity": last["ambiguity"],
@@ -363,7 +452,9 @@ def cmd_remarks(bank: Bank, args) -> None:
 
 
 def cmd_repair(bank: Bank, args) -> None:
-    """Apply an adjudicator's decisions: {"id", "action": "fix"|"drop"|"uphold", ...fields}."""
+    """Apply an adjudicator's decisions: {"id", "action": "fix"|"drop"|"uphold", ...fields}.
+
+    This is also how a question changes its distribution."""
     tally: Counter[str] = Counter()
     for path in args.repairs:
         for item in _load_json(Path(path)) or []:
@@ -382,24 +473,48 @@ def cmd_repair(bank: Bank, args) -> None:
                     for k in (*REQUIRED, *DEFAULTS)
                     if k in item and k not in ("id", "theme") and item[k] != q.get(k)
                 }
+                changed.pop("distribution", None)
+                if "distribution" in item and _distribution(item) != _distribution(q):
+                    changed["distribution"] = _distribution(item)
+                    if item.get("writer_sigma") is None:
+                        # A standard deviation is no factor, nor the other way round: with
+                        # neither, the panel alone decides.
+                        changed["writer_sigma"] = None
+                        if q["writer_sigma"] is not None:
+                            print(f"-- {q['id']}: now {changed['distribution']}, so the old"
+                                  f" writer_sigma {_fmt(q['writer_sigma'])} is cleared;"
+                                  " better give a new one in the repair")
                 problems = _draft_problems({**q, **changed})
                 if problems:
                     print(f"-- {q['id']}: repair rejected: {'; '.join(problems)}")
                     tally["rejected"] += 1
                     continue
+                # Only the way players answer changes: the question and its answer are as
+                # the checker saw them, so a passed check stands.
+                format_only = (
+                    "distribution" in changed
+                    and changed.keys() <= {"distribution", "writer_sigma"}
+                    and q["status"] == "verified"
+                )
                 for name, value in changed.items():
                     q[name] = _one_line(value) if isinstance(value, str) else value
                 q["answer"] = float(q["answer"])
-                shown = {"question", "intro", "unit", "answer"} & changed.keys()
+                shown = {"question", "intro", "unit", "answer", "distribution"} & changed.keys()
                 q["rev"] += 1  # a fresh checker looks at it again, upheld or fixed
                 if shown:
                     q["panel"] = []  # what players see changed: the room must answer again
-                    q["sigma"] = q["scale"] = None
+                    q["sigma"] = q["scale"] = q["room"] = q["fun"] = None
+                    q["flags"] = []
                 else:
                     for estimate in q["panel"]:
                         if estimate["rev"] == q["rev"] - 1:
                             estimate["rev"] = q["rev"]
-                q["status"] = "draft"
+                if format_only:
+                    for check in q["checks"]:
+                        if check["rev"] == q["rev"] - 1:
+                            check["rev"] = q["rev"]
+                else:
+                    q["status"] = "draft"
             else:
                 continue
             tally[action] += 1
@@ -410,25 +525,43 @@ def cmd_repair(bank: Bank, args) -> None:
 # --- simulated room -------------------------------------------------------------------
 
 
+def _valid_estimate(q: dict, item: dict) -> bool:
+    """The rules of the answer screen, for the question's distribution."""
+    mu, sigma = item.get("mu"), item.get("sigma")
+    if not all(isinstance(v, (int, float)) and math.isfinite(v) for v in (mu, sigma)):
+        return False
+    if _distribution(q) == LOGNORMAL:
+        return mu > 0 and _is_factor(sigma)
+    return sigma > 0
+
+
 def cmd_panel(bank: Bank, args) -> None:
+    """Cut blind packets for the simulated room; --read takes the panel's estimates back."""
     if args.read:
-        read = 0
+        read = malformed = 0
         for folder in _load_json(bank.work / f"panel-{args.name}.json") or []:
             for path in sorted(Path(folder).glob("estimates-*.json")):
                 for item in _load_json(path) or []:
-                    q = bank.questions.get(item.get("id"))
-                    mu, sigma = item.get("mu"), item.get("sigma")
-                    ok = all(isinstance(v, (int, float)) and math.isfinite(v) for v in (mu, sigma))
-                    if q is None or not ok or sigma <= 0 or _stale(bank, "panel", args.name, q):
+                    if not isinstance(item, dict):
+                        malformed += 1
                         continue
-                    entry = {"who": path.stem, "rev": q["rev"], "mu": mu, "sigma": sigma}
+                    q = bank.questions.get(item.get("id"))
+                    if q is None or _stale(bank, "panel", args.name, q):
+                        continue
+                    if not _valid_estimate(q, item):
+                        malformed += 1
+                        print(f"-- {path.stem}: skip {q['id']} ({_distribution(q)}):"
+                              f" mu {item.get('mu')!r}, sigma {item.get('sigma')!r}")
+                        continue
+                    entry = {"who": path.stem, "rev": q["rev"], "mu": item["mu"],
+                             "sigma": item["sigma"]}
                     fun = item.get("fun")
                     if isinstance(fun, (int, float)) and 1 <= fun <= 5:
                         entry["fun"] = fun
                     q["panel"].append(entry)
                     read += 1
         bank.save()
-        print(f"read {read} estimates")
+        print(f"read {read} estimates" + (f", skipped {malformed} malformed" if malformed else ""))
         return
     todo = [
         q for q in bank.questions.values()
@@ -441,32 +574,64 @@ def cmd_panel(bank: Bank, args) -> None:
     _write_packets(bank, "panel", args.name, todo, args.size, Path(args.out))
 
 
+def _round_factor(factor: float) -> float:
+    """Three significant digits, or two of what exceeds 1 when that is little: never 1 itself."""
+    if factor >= 1.1:
+        return float(f"{factor:.3g}")
+    return round(1 + float(f"{factor - 1:.2g}"), 10)
+
+
 def cmd_scale(bank: Bank, args) -> None:
+    """Set Sigma, Scale and the flags from the panel's estimates and the room model."""
     done = 0
     for q in bank.questions.values():
         estimates = [(p["mu"], p["sigma"]) for p in q["panel"] if p["rev"] == q["rev"]]
         if len(estimates) < 2:
             continue
-        panel_sigma = informed_sigma_from_panel(q["answer"], estimates)
+        distribution = _distribution(q)
+        lognormal = distribution == LOGNORMAL
+        truth, tolerance, writer_sigma = q["answer"], q["tolerance"], q["writer_sigma"]
+        if lognormal:
+            # The same sums as for a normal question, on the scale where points are given:
+            # a best guess and a factor there are a mean ln(guess) and a sigma ln(factor).
+            estimates = [(math.log(mu), math.log(factor)) for mu, factor in estimates]
+            tolerance = math.log1p(tolerance / truth)
+            truth = math.log(truth)
+            writer_sigma = math.log(writer_sigma) if writer_sigma else None
+        panel_sigma = informed_sigma_from_panel(truth, estimates)
         # Simulated players are language models: they do 30-second arithmetic too well and
         # sometimes simply recall the figure. The writer's guess errs the other way (it knows
-        # the answer and how hard it was to find). Take the geometric mean of the two.
-        writer_sigma = q["writer_sigma"] or panel_sigma
+        # the answer and how hard it was to find). Take the geometric mean of the two. For two
+        # factors that is the geometric mean of their logarithms: 2 and 16 make 4.
+        writer_sigma = writer_sigma or panel_sigma
         sigma = math.sqrt(panel_sigma * writer_sigma)
-        room = suggest_scale(sigma)
-        q["sigma"] = float(f"{sigma:.3g}")
+        informed = sigma
+        if lognormal:
+            # The panel's misses have no limit, a player's factor does
+            informed = math.exp(min(max(sigma, 1e-6), math.log(MAX_FACTOR)))
+            informed = min(informed, MAX_FACTOR)
+        room = suggest_scale(informed, distribution=distribution, answer=q["answer"])
+        q["sigma"] = _round_factor(informed) if lognormal else float(f"{sigma:.3g}")
         q["scale"] = room.scale
         q["room"] = {name: round(points) for name, points in room.median.items()}
-        flags = set()
-        misses = sum(abs(mu - q["answer"]) > 3 * s for mu, s in estimates)
+        flags = set()  # see FLAGS for what they tell the organiser
+        misses = sum(abs(mu - truth) > 3 * s for mu, s in estimates)
         if misses * 2 > len(estimates):
-            flags.add("surprising")  # most of the panel was confidently wrong
-        if q["answer"] and sigma / abs(q["answer"]) > 0.6 and min(mu for mu, _ in estimates) > 0:
-            flags.add("wide")  # guesses span a wide range: a normal distribution fits poorly
-        if panel_sigma < 0.25 * writer_sigma or sigma <= max(q["tolerance"], 1e-12) * 2:
-            flags.add("sharp")  # the panel was far surer than the writer expected: easy to nail
-        if room.scale < 0.5:
-            flags.add("small")  # the app's sigma input stops at 0.1 and shows one decimal
+            flags.add("surprising")
+        if panel_sigma < 0.25 * writer_sigma or sigma <= max(tolerance, 1e-12) * 2:
+            flags.add("sharp")
+        if lognormal:
+            # A wide spread is what the mode is for, and its Scale says nothing about the size
+            # of the numbers: only the answer does.
+            if informed < NARROW_FACTOR:
+                flags.add("narrow")
+            if q["answer"] < SMALLEST_COMFORTABLE_ANSWER:
+                flags.add("small")
+        else:
+            if truth and sigma / abs(truth) > WIDE_SIGMA and min(mu for mu, _ in estimates) > 0:
+                flags.add("wide")
+            if room.scale < 0.5:
+                flags.add("small")
         q["flags"] = sorted(flags)
         ratings = [p["fun"] for p in q["panel"] if p["rev"] == q["rev"] and "fun" in p]
         q["fun"] = round(sum(ratings) / len(ratings), 2) if ratings else None
@@ -478,6 +643,17 @@ def cmd_scale(bank: Bank, args) -> None:
 # --- output ---------------------------------------------------------------------------
 
 
+def _scale(q: dict) -> float:
+    """The question's Scale, or a first guess at one while the room has not been run."""
+    if q["scale"]:
+        return q["scale"]
+    if not q["writer_sigma"]:
+        return 10.0  # the app's default in both modes: 10 units, or a factor of ten
+    if _distribution(q) == LOGNORMAL:
+        return suggest_scale(q["writer_sigma"], distribution=LOGNORMAL).scale
+    return 2.0 * q["writer_sigma"]
+
+
 def quiz_block(q: dict, *, notes: bool = True) -> str:
     """One question in the quiz file format. With notes=False, only what the app shows."""
     lines = []
@@ -486,8 +662,9 @@ def quiz_block(q: dict, *, notes: bool = True) -> str:
     if q["intro"]:
         lines.append(f"Intro: {q['intro']}")
     lines += [f"Question: {q['question']}", f"Answer: {_fmt(q['answer'])}", f"Unit: {q['unit']}"]
-    scale = q["scale"] or (2.0 * q["writer_sigma"] if q["writer_sigma"] else 10.0)
-    lines.append(f"Scale: {_fmt(scale)}")
+    if _distribution(q) == LOGNORMAL:
+        lines.append("Distribution: lognormal")
+    lines.append(f"Scale: {_fmt(_scale(q))}")
     lines.append(f"Factoid: {q['factoid']}")
     if notes:
         if q["sigma"]:
@@ -514,6 +691,7 @@ def _slug(theme: str) -> str:
 
 
 def cmd_build(bank: Bank, args) -> None:
+    """Write the quiz files and the organiser page with its data."""
     by_theme: dict[str, list[dict]] = {}
     for q in sorted(bank.questions.values(), key=lambda q: _id_key(q["id"])):
         if q["status"] != "dropped":
@@ -542,7 +720,8 @@ def cmd_build(bank: Bank, args) -> None:
         if q["status"] == "dropped":
             continue
         row = {k: q.get(k) for k in keep}
-        row["scale"] = q["scale"] or (2.0 * q["writer_sigma"] if q["writer_sigma"] else 10.0)
+        row["distribution"] = _distribution(q)
+        row["scale"] = _scale(q)
         row["scaled"] = q["scale"] is not None
         row["checks"] = [
             {k: c[k] for k in ("round", "outcome", "answer", "source", "ambiguity", "wording")}
@@ -590,6 +769,7 @@ def cmd_build(bank: Bank, args) -> None:
 
 
 def cmd_sample(bank: Bank, args) -> None:
+    """Cut a random sample of verified questions into blind packets for a final re-check."""
     verified = sorted(q["id"] for q in bank.questions.values() if q["status"] == "verified")
     chosen = random.Random(args.seed).sample(verified, min(args.n, len(verified)))
     _write_packets(bank, "check", args.round, [bank.questions[i] for i in chosen], args.size,
@@ -597,8 +777,11 @@ def cmd_sample(bank: Bank, args) -> None:
 
 
 def cmd_stats(bank: Bank, args) -> None:
+    """Print a one-screen summary, with what each flag means."""
     status = Counter(q["status"] for q in bank.questions.values())
     print(f"{len(bank.questions)} questions: " + ", ".join(f"{k} {v}" for k, v in status.items()))
+    kinds = Counter(_distribution(q) for q in bank.questions.values())
+    print("answered as: " + ", ".join(f"{name} {kinds[name]}" for name in DISTRIBUTIONS))
     themes = sorted({q["theme"] for q in bank.questions.values()})
     for theme in themes:
         qs = [q for q in bank.questions.values() if q["theme"] == theme]
@@ -609,14 +792,21 @@ def cmd_stats(bank: Bank, args) -> None:
               f"  dropped {c['dropped']:3}  draft {c['draft']:3}  scaled {scaled:3}"
               f"  fetch {dynamic}")
     scaled = [q for q in bank.questions.values() if q["scale"] and q["status"] == "verified"]
-    in_band = sum(60 <= simulate_room(q["sigma"], q["scale"]).informed <= 90 for q in scaled)
+    in_band = sum(
+        simulate_room(q["sigma"], q["scale"], distribution=_distribution(q)).in_band
+        for q in scaled
+    )
     print(f"verified and scaled: {len(scaled)}; well-informed player in 60 to 90: {in_band}")
     flags = Counter(f for q in bank.questions.values() for f in q["flags"])
     print("flags: " + (", ".join(f"{k} {v}" for k, v in flags.items()) or "none"))
+    for name in sorted(flags):
+        print(f"  {name}: {FLAGS.get(name, '?')}")
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("--bank", default="bank", help="bank folder (default: bank)")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -629,18 +819,18 @@ def main() -> None:
     p.add_argument("drafts", nargs="+")
     p.set_defaults(run=cmd_validate)
 
-    p = sub.add_parser("packets")
+    p = sub.add_parser("packets", help=cmd_packets.__doc__)
     p.add_argument("--round", required=True)
     p.add_argument("--size", type=int, default=10)
     p.add_argument("--out", required=True, help="folder outside the bank for blind packets")
     p.add_argument("--ids", nargs="*")
     p.set_defaults(run=cmd_packets)
 
-    p = sub.add_parser("grade")
+    p = sub.add_parser("grade", help=cmd_grade.__doc__)
     p.add_argument("--round", required=True)
     p.set_defaults(run=cmd_grade)
 
-    p = sub.add_parser("failures")
+    p = sub.add_parser("failures", help=cmd_failures.__doc__)
     p.add_argument("--name", required=True)
     p.add_argument("--size", type=int, default=12)
     p.add_argument("--out", required=True)
@@ -655,11 +845,11 @@ def main() -> None:
     p.add_argument("--out", required=True)
     p.set_defaults(run=cmd_remarks)
 
-    p = sub.add_parser("repair")
+    p = sub.add_parser("repair", help=cmd_repair.__doc__)
     p.add_argument("repairs", nargs="+")
     p.set_defaults(run=cmd_repair)
 
-    p = sub.add_parser("panel")
+    p = sub.add_parser("panel", help=cmd_panel.__doc__)
     p.add_argument("--name", required=True)
     p.add_argument("--size", type=int, default=50)
     p.add_argument("--want", type=int, default=3, help="estimates wanted per question")
@@ -670,9 +860,9 @@ def main() -> None:
     p.set_defaults(run=cmd_panel)
 
     for name, func in (("scale", cmd_scale), ("build", cmd_build), ("stats", cmd_stats)):
-        sub.add_parser(name).set_defaults(run=func)
+        sub.add_parser(name, help=func.__doc__).set_defaults(run=func)
 
-    p = sub.add_parser("sample")
+    p = sub.add_parser("sample", help=cmd_sample.__doc__)
     p.add_argument("--round", required=True)
     p.add_argument("-n", type=int, default=50)
     p.add_argument("--seed", type=int, default=20270119)
@@ -680,7 +870,7 @@ def main() -> None:
     p.add_argument("--out", required=True)
     p.set_defaults(run=cmd_sample)
 
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     args.run(Bank(Path(args.bank)), args)
 
 

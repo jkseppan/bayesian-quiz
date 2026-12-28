@@ -1,3 +1,4 @@
+<div hidden data-screen="{{ game.screen_key }}"></div>
 <div id="phase-meta" hidden data-phase="{{ game.phase.value }}" data-intro-slide="{{ game.intro_slide }}"></div>
 
 {% if game.phase.value == "lobby" %}
@@ -28,268 +29,160 @@
 </div>
 
 {% elif game.phase.value == "intro" %}
+{# The intro slides. Titles, examples and the curve drawing are shared with the
+   phone and host fragments: see fragments/intro_shared.html. No script here. #}
+{% from "fragments/intro_shared.html" import intro_slides, intro_question, intro_answer, intro_guesses, intro_widths, intro_other, intro_arrows, intro_curve %}
+{% set intro_name = game.intro_slide_name %}
+{% set slide = intro_slides[intro_name] %}
+{% set backdrop = "flex-1 flex flex-col items-center justify-center px-[4vmin] py-[3vmin] text-center bg-gradient-to-br from-indigo-50 via-purple-50 to-cyan-50 text-slate-900" %}
+{% set kicker = "text-indigo-600 text-[2.5vmin] mb-[1vmin] uppercase tracking-widest font-medium" %}
+{% set headline = "font-bold bg-gradient-to-r from-indigo-600 via-purple-600 to-cyan-600 bg-clip-text text-transparent leading-tight" %}
+{% set card = "bg-white rounded-[2.4vmin] shadow-md border border-indigo-100" %}
+{% set field_label = "text-[2.5vmin] font-semibold text-slate-700 leading-tight whitespace-nowrap" %}
+{% set field = "font-mono font-semibold text-[6.8vmin] leading-none py-[1.5vmin] px-[1vmin] bg-white border-[0.3vmin] border-slate-400 rounded-[1.6vmin] text-slate-900" %}
+{% set glyph = "font-semibold text-[4.6vmin] text-slate-500 leading-none whitespace-nowrap" %}
+{% set phone_button = "inline-flex items-center justify-center gap-[1vmin] bg-indigo-100 text-indigo-900 rounded-[1.4vmin] px-[2.2vmin] py-[1.2vmin] text-[2.6vmin] font-semibold leading-none whitespace-nowrap" %}
+{% set number = "font-mono font-semibold text-indigo-600 whitespace-nowrap" %}
 
-{% if game.intro_slide == 0 %}
-<!-- Intro slide 0: concept -->
-<div class="flex-1 flex flex-col items-center justify-center p-[4vmin] text-center bg-gradient-to-br from-indigo-50 via-purple-50 to-cyan-50 text-slate-900">
-    <p class="text-indigo-600 text-[2.5vmin] mb-[1.5vmin] uppercase tracking-widest font-medium">How this quiz works</p>
-    <h2 class="text-[6.8vmin] font-bold mb-[4.5vmin] bg-gradient-to-r from-indigo-600 via-purple-600 to-cyan-600 bg-clip-text text-transparent leading-tight">
-        Give your answer as a distribution
-    </h2>
-    <div class="grid grid-cols-3 gap-[3.5vmin] max-w-[88vw] w-full mt-[1vmin]">
-        <div class="bg-white rounded-2xl p-[4.5vmin] shadow-md border border-indigo-100">
-            <div class="text-[7.5vmin] mb-[2vmin] text-indigo-600 leading-none">&#956;</div>
-            <p class="text-[3.6vmin] font-semibold mb-[1.2vmin]">Mean</p>
-            <p class="text-[2.9vmin] text-slate-700 leading-snug">Your best estimate of the true value</p>
+{% if intro_name == "phrase" %}
+<!-- Intro slide "phrase": the answer phrase, and what narrower and wider do to it -->
+<div class="{{ backdrop }}" data-intro="phrase">
+    <p class="{{ kicker }}">How this quiz works</p>
+    <h2 class="{{ headline }} text-[6.4vmin]">{{ slide.title }}</h2>
+    <p class="text-[3.3vmin] text-slate-700 mt-[0.6vmin] mb-[2.4vmin]">Example: <span class="font-semibold text-slate-900">&ldquo;{{ intro_question }}&rdquo;</span></p>
+    <div class="flex items-center justify-center gap-[2.5vmin] w-full">
+        {% for tag, sigma, lo, hi in [("Fairly sure", 5, 30, 40), ("Not so sure", 15, 20, 50)] %}
+        {% if loop.index0 == 1 %}
+        <div class="flex flex-col items-center gap-[1.6vmin] shrink-0">
+            <p class="{{ phone_button }}">{{ intro_arrows("wider") }} wider <span aria-hidden="true">&rarr;</span></p>
+            <p class="{{ phone_button }}"><span aria-hidden="true">&larr;</span> {{ intro_arrows("narrower") }} narrower</p>
+            <p class="text-[2.4vmin] text-slate-600 leading-tight">buttons on<br>your phone</p>
         </div>
-        <div class="bg-white rounded-2xl p-[4.5vmin] shadow-md border border-purple-100">
-            <div class="text-[7.5vmin] mb-[2vmin] text-purple-600 leading-none">&#963;</div>
-            <p class="text-[3.6vmin] font-semibold mb-[1.2vmin]">Std. Deviation</p>
-            <p class="text-[2.9vmin] text-slate-700 leading-snug">How confident you are — smaller σ means more confident</p>
+        {% endif %}
+        <div class="{{ card }} flex-1 min-w-0 max-w-[68vmin] px-[3vmin] pt-[2vmin] pb-[2.4vmin]">
+            <p class="text-[2.5vmin] font-semibold uppercase tracking-widest text-purple-700 mb-[1vmin]">{{ tag }}</p>
+            <div class="grid grid-cols-[1fr_auto_1fr] items-center gap-x-[1.6vmin] gap-y-[0.6vmin]">
+                <p class="{{ field_label }}">Your best guess</p>
+                <span></span>
+                <p class="{{ field_label }}">Give or take</p>
+                <p class="{{ field }}">35</p>
+                <p class="{{ glyph }}">&plusmn;</p>
+                <p class="{{ field }}">{{ sigma }}</p>
+            </div>
+            <div class="mt-[1.6vmin]">
+                {{ intro_curve(35, sigma, 2, 68, "The curve for 35 give or take " ~ sigma, h=190, peak=5 / sigma,
+                               ticks=[(lo, lo, false), (35, 35, true), (hi, hi, false)]) }}
+            </div>
+            <p class="text-[3.5vmin] mt-[0.8vmin] text-slate-800 leading-tight">68% chance between <b class="{{ number }}">{{ lo }}</b> and <b class="{{ number }}">{{ hi }}</b></p>
         </div>
-        <div class="bg-white rounded-2xl p-[4.5vmin] shadow-md border border-cyan-100">
-            <div class="text-[7.5vmin] mb-[2vmin] text-cyan-600 leading-none">&#127919;</div>
-            <p class="text-[3.6vmin] font-semibold mb-[1.2vmin]">Calibration wins</p>
-            <p class="text-[2.9vmin] text-slate-700 leading-snug">Right <em>and</em> confident scores highest. Wrong <em>and</em> confident is penalised.</p>
-        </div>
+        {% endfor %}
     </div>
+    <p class="text-[4vmin] mt-[2.6vmin] text-slate-800">Unsure? Go <strong>wider</strong>. Sure? Go <strong>narrower</strong>.</p>
 </div>
 
-{% elif game.intro_slide == 1 %}
-<!-- Intro slide 1: visual comparison — landscape rows -->
-<div class="flex-1 flex flex-col p-[1vmin] bg-gradient-to-br from-indigo-50 via-purple-50 to-cyan-50 text-slate-900 overflow-hidden max-h-screen">
+{% elif intro_name == "scoring" %}
+<!-- Intro slide "scoring": three guesses at one answer, and what they score -->
+{% set tones = {"emerald": "text-emerald-700", "amber": "text-amber-700", "red": "text-red-700"} %}
+<div class="{{ backdrop }}" data-intro="scoring">
     <!-- mx clears the fixed QR overlay in the top-right corner -->
-    <h2 class="text-[2.8vmin] font-bold mb-[0.5vmin] text-center shrink-0 mx-[13vmin]">What is the Ultimate Answer to Life, The Universe, and Everything? <span class="text-slate-500 font-normal text-[2vmin] ml-2">answer = 42</span></h2>
-    <div class="flex flex-col gap-[0.5vmin] flex-1 min-h-0">
-        <div class="flex items-center bg-white rounded-xl shadow-md border border-emerald-100 flex-1 min-h-0 px-[2vmin] overflow-hidden">
-            <div class="w-[21vmin] shrink-0">
-                <p class="text-[2.4vmin] font-semibold text-emerald-600 leading-tight">Confident &amp; Correct</p>
-                <p class="font-mono text-slate-500 text-[2.1vmin]">μ=42, σ=1</p>
+    <h2 class="{{ headline }} text-[6vmin] mx-[14vmin]">{{ slide.title }}</h2>
+    <p class="text-[3.3vmin] text-slate-700 mt-[0.6vmin] mb-[2vmin] mx-[14vmin]">Say the jar holds <b class="font-mono font-semibold text-emerald-700">{{ intro_answer }}</b> jelly beans. Three ways to have guessed it:</p>
+    <div class="w-full max-w-[158vmin] flex flex-col gap-[1.4vmin]">
+        {% for g in intro_guesses %}
+        <div class="{{ card }} flex items-center gap-[2.5vmin] px-[3vmin] py-[1vmin] text-left">
+            <div class="w-[38vmin] shrink-0">
+                <p class="text-[2.9vmin] font-semibold {{ tones[g.tone] }} leading-tight">{{ g.label }}</p>
+                <p class="font-mono font-semibold text-[4.8vmin] leading-tight whitespace-nowrap">{{ g.mu }} &plusmn; {{ g.sigma }}</p>
             </div>
-            <svg id="intro-chart-a" class="flex-1 min-w-0 w-full" viewBox="0 0 1200 180" preserveAspectRatio="xMidYMid meet"></svg>
-            <p class="font-mono text-[3.5vmin] font-bold text-emerald-600 w-[14vmin] text-right shrink-0">98 pts</p>
-        </div>
-        <div class="flex items-center bg-white rounded-xl shadow-md border border-amber-100 flex-1 min-h-0 px-[2vmin] overflow-hidden">
-            <div class="w-[21vmin] shrink-0">
-                <p class="text-[2.4vmin] font-semibold text-amber-600 leading-tight">Uncertain &amp; Correct</p>
-                <p class="font-mono text-slate-500 text-[2.1vmin]">μ=42, σ=20</p>
+            <div class="flex-1 min-w-0">
+                {{ intro_curve(g.mu, g.sigma, -8, 78, "The curve for " ~ g.mu ~ " give or take " ~ g.sigma ~ ", and the answer " ~ intro_answer,
+                               w=900, h=200, peak=5 / g.sigma, font=28,
+                               ticks=[(0, 0, false), (20, 20, false), (40, 40, false), (60, 60, false)],
+                               marks=[(intro_answer, intro_answer)]) }}
             </div>
-            <svg id="intro-chart-b" class="flex-1 min-w-0 w-full" viewBox="0 0 1200 180" preserveAspectRatio="xMidYMid meet"></svg>
-            <p class="font-mono text-[3.5vmin] font-bold text-amber-600 w-[14vmin] text-right shrink-0">63 pts</p>
+            <p class="font-mono font-semibold text-[6.4vmin] {{ tones[g.tone] }} w-[23vmin] text-right shrink-0 leading-none whitespace-nowrap">{{ g.points }}<span class="text-[2.8vmin] ml-[1vmin]">pts</span></p>
         </div>
-        <div class="flex items-center bg-white rounded-xl shadow-md border border-red-100 flex-1 min-h-0 px-[2vmin] overflow-hidden">
-            <div class="w-[21vmin] shrink-0">
-                <p class="text-[2.4vmin] font-semibold text-red-600 leading-tight">Confident &amp; Wrong</p>
-                <p class="font-mono text-slate-500 text-[2.1vmin]">μ=30, σ=1</p>
-            </div>
-            <svg id="intro-chart-c" class="flex-1 min-w-0 w-full" viewBox="0 0 1200 180" preserveAspectRatio="xMidYMid meet"></svg>
-            <p class="font-mono text-[3.5vmin] font-bold text-red-600 w-[14vmin] text-right shrink-0">32 pts</p>
-        </div>
+        {% endfor %}
     </div>
-</div>
-<script>
-(function() {
-    function renderSingleDist(svgId, mu, sigma, answer, xMin, xMax) {
-        var svg = document.getElementById(svgId);
-        if (!svg) return;
-        var W = 1200, H = 180;
-        var pad = {top: 28, right: 30, bottom: 38, left: 30};
-        var plotW = W - pad.left - pad.right, plotH = H - pad.top - pad.bottom;
-        var N = 200, xs = [], ys = [];
-        for (var i = 0; i < N; i++) {
-            var x = xMin + (xMax - xMin) * i / (N - 1);
-            var z = (x - mu) / sigma;
-            xs.push(x); ys.push(Math.exp(-0.5 * z * z));
-        }
-        var yMax = 0;
-        for (var i = 0; i < N; i++) if (ys[i] > yMax) yMax = ys[i];
-        yMax *= 1.1;
-        function sx(x) { return pad.left + (x - xMin) / (xMax - xMin) * plotW; }
-        function sy(y) { return pad.top + plotH - (y / yMax) * plotH; }
-        var ns = "http://www.w3.org/2000/svg";
-        svg.innerHTML = "";
-        var d = "M" + sx(xs[0]) + "," + sy(ys[0]);
-        for (var i = 1; i < N; i++) d += "L" + sx(xs[i]) + "," + sy(ys[i]);
-        var fill = document.createElementNS(ns, "path");
-        fill.setAttribute("d", d + "L" + sx(xs[N-1]) + "," + sy(0) + "L" + sx(xs[0]) + "," + sy(0) + "Z");
-        fill.setAttribute("fill", "rgba(99,102,241,0.1)"); fill.setAttribute("stroke", "none");
-        svg.appendChild(fill);
-        var line = document.createElementNS(ns, "path");
-        line.setAttribute("d", d); line.setAttribute("fill", "none");
-        line.setAttribute("stroke", "#4f46e5"); line.setAttribute("stroke-width", "3");
-        svg.appendChild(line);
-        var axis = document.createElementNS(ns, "line");
-        axis.setAttribute("x1", pad.left); axis.setAttribute("y1", sy(0));
-        axis.setAttribute("x2", W - pad.right); axis.setAttribute("y2", sy(0));
-        axis.setAttribute("stroke", "#cbd5e1"); axis.setAttribute("stroke-width", "1");
-        svg.appendChild(axis);
-        var range = xMax - xMin, rawStep = range / 5;
-        var mag = Math.pow(10, Math.floor(Math.log10(rawStep)));
-        var step = mag;
-        for (var s of [1,2,2.5,5,10]) { if (s*mag >= rawStep) { step = s*mag; break; } }
-        for (var tv = Math.ceil(xMin/step)*step; tv <= xMax; tv += step) {
-            var tx = sx(tv);
-            var tick = document.createElementNS(ns, "line");
-            tick.setAttribute("x1", tx); tick.setAttribute("y1", sy(0));
-            tick.setAttribute("x2", tx); tick.setAttribute("y2", sy(0)+5);
-            tick.setAttribute("stroke", "#94a3b8"); tick.setAttribute("stroke-width", "1");
-            svg.appendChild(tick);
-            var lbl = document.createElementNS(ns, "text");
-            lbl.setAttribute("x", tx); lbl.setAttribute("y", sy(0)+30);
-            lbl.setAttribute("text-anchor", "middle"); lbl.setAttribute("fill", "#64748b");
-            lbl.setAttribute("font-size", "26"); lbl.setAttribute("font-family", "'JetBrains Mono',monospace");
-            lbl.textContent = tv % 1 === 0 ? tv : tv.toFixed(1);
-            svg.appendChild(lbl);
-        }
-        var ax = sx(answer);
-        var ansLine = document.createElementNS(ns, "line");
-        ansLine.setAttribute("x1", ax); ansLine.setAttribute("y1", pad.top);
-        ansLine.setAttribute("x2", ax); ansLine.setAttribute("y2", sy(0));
-        ansLine.setAttribute("stroke", "#059669"); ansLine.setAttribute("stroke-width", "2.5");
-        ansLine.setAttribute("stroke-dasharray", "8,4");
-        svg.appendChild(ansLine);
-        var ansLbl = document.createElementNS(ns, "text");
-        ansLbl.setAttribute("x", ax); ansLbl.setAttribute("y", pad.top - 6);
-        ansLbl.setAttribute("text-anchor", "middle"); ansLbl.setAttribute("fill", "#059669");
-        ansLbl.setAttribute("font-size", "26"); ansLbl.setAttribute("font-weight", "600");
-        ansLbl.setAttribute("font-family", "'JetBrains Mono',monospace");
-        ansLbl.textContent = answer;
-        svg.appendChild(ansLbl);
-    }
-    renderSingleDist("intro-chart-a", 42, 1, 42, 22, 62);
-    renderSingleDist("intro-chart-b", 42, 20, 42, -30, 114);
-    renderSingleDist("intro-chart-c", 30, 1, 42, 22, 62);
-})();
-</script>
-
-{% elif game.intro_slide == 2 %}
-<!-- Intro slide 2: CRPS score table -->
-<div class="flex-1 flex flex-col items-center justify-center p-[3vmin] bg-gradient-to-br from-indigo-50 via-purple-50 to-cyan-50 text-slate-900">
-    <h2 class="text-[4.2vmin] font-bold mb-[0.5vmin] text-center">Continuous Ranked Probability Score</h2>
-    <p class="text-indigo-600 text-[2.5vmin] mb-[2.5vmin] text-center">Lower CRPS = better prediction.</p>
-
-    <div class="bg-white rounded-2xl shadow-md border border-indigo-100 px-[5vmin] py-[2.5vmin] mb-[3vmin] text-center">
-        <math display="block" class="text-slate-800" style="font-size: 4vmin">
-            <mi>CRPS</mi><mo stretchy="false">(</mo><mi>F</mi><mo>,</mo><mi>y</mi><mo stretchy="false">)</mo><mo>=</mo>
-            <msubsup><mo>&#8747;</mo><mrow><mo>&#8722;</mo><mi>&#8734;</mi></mrow><mi>&#8734;</mi></msubsup>
-            <msup>
-                <mrow><mo>(</mo><mi>F</mi><mo stretchy="false">(</mo><mi>x</mi><mo stretchy="false">)</mo><mo>&#8722;</mo><mi>&#120793;</mi><mo>[</mo><mi>x</mi><mo>&#8805;</mo><mi>y</mi><mo>]</mo><mo>)</mo></mrow>
-                <mn>2</mn>
-            </msup>
-            <mo>&#8202;</mo><mi>d</mi><mi>x</mi>
-        </math>
-        <p class="text-slate-600 mt-[1.5vmin] text-[2.3vmin]">F = your Gaussian CDF, y = the true answer</p>
-    </div>
-
-    <div class="w-full max-w-[80vw] bg-white rounded-2xl shadow-md border border-indigo-100 px-[3.5vmin] py-[1.5vmin]">
-        <table class="w-full text-left border-collapse">
-            <thead>
-                <tr class="border-b-2 border-slate-200">
-                    <th class="py-[1.5vmin] pr-[3vmin] text-slate-600 font-medium text-[2.4vmin]">Answer = 42</th>
-                    <th class="py-[1.5vmin] px-[2.5vmin] text-center">
-                        <span class="text-indigo-600 font-bold text-[2.6vmin]">Confident</span>
-                        <span class="block font-mono text-slate-500 text-[1.9vmin] font-normal">σ = 1</span>
-                    </th>
-                    <th class="py-[1.5vmin] px-[2.5vmin] text-center">
-                        <span class="text-purple-600 font-bold text-[2.6vmin]">Uncertain</span>
-                        <span class="block font-mono text-slate-500 text-[1.9vmin] font-normal">σ = 20</span>
-                    </th>
-                </tr>
-            </thead>
-            <tbody>
-                <tr class="border-b border-slate-100">
-                    <td class="py-[1.8vmin] pr-[3vmin]">
-                        <span class="font-semibold text-[2.4vmin]">Accurate</span>
-                        <span class="block font-mono text-slate-500 text-[1.9vmin]">μ = 42</span>
-                    </td>
-                    <td class="py-[1.8vmin] px-[2.5vmin] text-center">
-                        <span class="font-mono text-[3.4vmin] font-bold text-emerald-600">0.23</span>
-                    </td>
-                    <td class="py-[1.8vmin] px-[2.5vmin] text-center">
-                        <span class="font-mono text-[3.4vmin] text-slate-500">4.67</span>
-                    </td>
-                </tr>
-                <tr class="border-b border-slate-100">
-                    <td class="py-[1.8vmin] pr-[3vmin]">
-                        <span class="font-semibold text-[2.4vmin]">Pretty good</span>
-                        <span class="block font-mono text-slate-500 text-[1.9vmin]">μ = 40</span>
-                    </td>
-                    <td class="py-[1.8vmin] px-[2.5vmin] text-center">
-                        <span class="font-mono text-[3.4vmin] text-slate-700">1.46</span>
-                    </td>
-                    <td class="py-[1.8vmin] px-[2.5vmin] text-center">
-                        <span class="font-mono text-[3.4vmin] text-slate-500">4.75</span>
-                    </td>
-                </tr>
-                <tr>
-                    <td class="py-[1.8vmin] pr-[3vmin]">
-                        <span class="font-semibold text-[2.4vmin]">Inaccurate</span>
-                        <span class="block font-mono text-slate-500 text-[1.9vmin]">μ = 30</span>
-                    </td>
-                    <td class="py-[1.8vmin] px-[2.5vmin] text-center">
-                        <span class="font-mono text-[3.4vmin] font-bold text-red-600">11.44</span>
-                    </td>
-                    <td class="py-[1.8vmin] px-[2.5vmin] text-center">
-                        <span class="font-mono text-[3.4vmin] text-slate-500">7.46</span>
-                    </td>
-                </tr>
-            </tbody>
-        </table>
-        <p class="text-indigo-700/70 text-[2.3vmin] mt-[1.5vmin] mb-[0.8vmin] text-center">Overconfidence when wrong is punished harder than honest uncertainty</p>
+    <div class="w-full max-w-[158vmin] flex items-baseline justify-between gap-[3vmin] mt-[2vmin] text-left">
+        <p class="text-[3.3vmin] text-slate-800">Every question is worth <strong>0 to 100 points</strong>.</p>
+        <p class="font-mono text-[2.4vmin] text-slate-600 whitespace-nowrap">points = 100 &middot; e<sup>&minus;CRPS / scale</sup></p>
     </div>
 </div>
 
-{% elif game.intro_slide == 3 %}
-<!-- Intro slide 3: points formula -->
-<div class="flex-1 flex flex-col items-center justify-center p-[3vmin] text-center bg-gradient-to-br from-indigo-50 via-purple-50 to-cyan-50 text-slate-900">
-    <p class="text-indigo-600 text-[2.5vmin] mb-[1.5vmin] uppercase tracking-widest font-medium">From CRPS to points</p>
-    <h2 class="text-[4.8vmin] font-bold mb-[3.5vmin]">Points range from 0 to 100. Higher is better.</h2>
-
-    <div class="bg-white rounded-3xl shadow-md border border-indigo-100 px-[8vmin] py-[4.5vmin] mb-[3.5vmin]">
-        <p class="font-mono text-indigo-500 text-[3vmin] mb-[1.5vmin]">points =</p>
-        <p class="font-mono font-bold text-[8vmin] text-indigo-600 leading-none">
-            100 &middot; e<sup class="text-[4vmin]">−CRPS / scale</sup>
-        </p>
-        <p class="text-slate-600 mt-[1.5vmin] text-[2.7vmin]">where <em>scale</em> is set per question</p>
-    </div>
-
-    <div class="grid grid-cols-3 gap-[3vmin] max-w-[82vw] w-full text-left">
-        <div class="bg-white rounded-2xl p-[3.2vmin] shadow-md border border-emerald-100">
-            <p class="font-mono text-[4.6vmin] font-bold text-emerald-600 mb-[0.6vmin]">100</p>
-            <p class="text-[2.7vmin] text-slate-700 leading-snug">Perfect prediction (CRPS → 0)</p>
+{% elif intro_name == "factor" %}
+<!-- Intro slide "factor": "times or divide by" questions, on a log axis (only in a quiz that has one) -->
+<div class="{{ backdrop }}" data-intro="factor">
+    <h2 class="{{ headline }} text-[6vmin] mx-[14vmin]">{{ slide.title }}</h2>
+    <p class="text-[3.3vmin] text-slate-700 mt-[0.6vmin] mb-[2.6vmin]">For answers that could be hundreds or millions. Your phone then shows <b class="font-mono font-semibold text-slate-900">&times;&divide;</b> in place of <b class="font-mono font-semibold text-slate-900">&plusmn;</b>.</p>
+    <div class="flex items-stretch justify-center gap-[2.5vmin] w-full max-w-[158vmin]">
+        <div class="{{ card }} w-[72vmin] shrink min-w-0 px-[3vmin] py-[2.6vmin] flex flex-col justify-center">
+            <div class="grid grid-cols-[1fr_auto_25vmin] items-center gap-x-[1.6vmin] gap-y-[0.6vmin]">
+                <p class="{{ field_label }}">Your best guess</p>
+                <span></span>
+                <p class="{{ field_label }}">Times or divide by</p>
+                <p class="{{ field }}">5000</p>
+                <p class="{{ glyph }}">&times;&divide;</p>
+                <p class="{{ field }}">3</p>
+            </div>
+            <div class="flex items-center justify-center gap-[1.2vmin] mt-[1.8vmin]">
+                <span class="{{ phone_button }}">&times;&divide;2</span>
+                <span class="{{ phone_button }} !bg-indigo-700 !text-white">&times;&divide;3</span>
+                <span class="{{ phone_button }}">&times;&divide;10</span>
+                <span class="text-[2.4vmin] text-slate-600 leading-tight text-left ml-[0.6vmin]">quick buttons<br>on your phone</span>
+            </div>
+            <p class="text-[3.3vmin] mt-[2.4vmin] text-slate-800 leading-tight">68% chance between <b class="{{ number }}">1670</b> and <b class="{{ number }}">15&thinsp;000</b></p>
+            <p class="text-[2.7vmin] mt-[0.8vmin] text-slate-600 leading-tight">that is, 5000 &divide; 3 and 5000 &times; 3</p>
         </div>
-        <div class="bg-white rounded-2xl p-[3.2vmin] shadow-md border border-indigo-100">
-            <p class="font-mono text-[4.6vmin] font-bold text-indigo-600 mb-[0.6vmin]">37</p>
-            <p class="text-[2.7vmin] text-slate-700 leading-snug">Off by one scale unit</p>
-        </div>
-        <div class="bg-white rounded-2xl p-[3.2vmin] shadow-md border border-red-100">
-            <p class="font-mono text-[4.6vmin] font-bold text-red-500 mb-[0.6vmin]">0</p>
-            <p class="text-[2.7vmin] text-slate-700 leading-snug">Wildly wrong (CRPS → ∞)</p>
+        <div class="{{ card }} flex-1 min-w-0 px-[3vmin] pt-[2vmin] pb-[2.2vmin] flex flex-col justify-center">
+            {{ intro_curve(3.69897, 0.47712, 1.69897, 5.69897, "The curve for 5000 times or divide by 3, on an axis where each step is ten times more",
+                           w=760, h=300, font=27,
+                           ticks=[(2, "100", false), (3, "1000", false), (4, "10&thinsp;000" | safe, false), (5, "100&thinsp;000" | safe, false)],
+                           marks=[(2.69897, "500"), (4.69897, "50&thinsp;000" | safe)]) }}
+            <p class="text-[3.1vmin] mt-[1.4vmin] text-slate-800 leading-snug">Is the answer <b class="font-mono font-semibold text-emerald-700 whitespace-nowrap">500</b> or <b class="font-mono font-semibold text-emerald-700 whitespace-nowrap">50&thinsp;000</b>? Ten times too high costs exactly as much as ten times too low.</p>
         </div>
     </div>
 </div>
 
-{% elif game.intro_slide == 4 %}
-<!-- Intro slide 4: how to play -->
-<div class="flex-1 flex flex-col items-center justify-center p-[3vmin] bg-gradient-to-br from-indigo-50 via-purple-50 to-cyan-50 text-slate-900">
-    <h2 class="text-[6vmin] font-bold mb-[3.5vmin] bg-gradient-to-r from-indigo-600 via-purple-600 to-cyan-600 bg-clip-text text-transparent">How to play</h2>
-    <div class="w-full max-w-[78vw] space-y-[2.2vmin]">
-        <div class="flex items-center gap-[3vmin] bg-white rounded-2xl p-[3.2vmin] shadow-md border border-indigo-100">
-            <span class="text-[5vmin] text-indigo-600 shrink-0 leading-none w-[7.5vmin] text-center">&#956;&#963;</span>
-            <p class="text-[3.4vmin] text-slate-700 leading-snug">Input a <strong>mean</strong> (your guess) and a <strong>standard deviation</strong> (how sure you are)</p>
+{% elif intro_name == "play" %}
+<!-- Intro slide "play": the rules, and the practice round that comes next -->
+{% set practice_first = game.questions and game.questions[0].practice %}
+{% set rule = card ~ " flex items-center gap-[2.5vmin] px-[3vmin] py-[2.8vmin] text-left" %}
+{% set rule_icon = "text-[5vmin] shrink-0 leading-none w-[6.5vmin] text-center" %}
+{% set rule_text = "text-[3.5vmin] text-slate-800 leading-snug" %}
+<div class="{{ backdrop }}" data-intro="play">
+    <h2 class="{{ headline }} text-[6.4vmin] mb-[3vmin] mx-[14vmin]">{{ slide.title }}</h2>
+    <div class="flex items-stretch justify-center gap-[2.5vmin] w-full max-w-[158vmin]">
+        <div class="flex-1 min-w-0 max-w-[96vmin] flex flex-col justify-center gap-[1.8vmin]">
+            <div class="{{ rule }}">
+                <span class="{{ rule_icon }}" aria-hidden="true">&#9201;</span>
+                <p class="{{ rule_text }}"><strong>30 seconds</strong> per question. Speed is not scored.</p>
+            </div>
+            <div class="{{ rule }}">
+                <span class="{{ rule_icon }}" aria-hidden="true">&#9999;&#65039;</span>
+                <p class="{{ rule_text }}"><strong>Change your answer</strong> until the timer ends. Your latest edits are sent automatically.</p>
+            </div>
+            <div class="{{ rule }}">
+                <span class="{{ rule_icon }}" aria-hidden="true">&#129302;</span>
+                <p class="{{ rule_text }}">Please don't use AI assistants.</p>
+            </div>
         </div>
-        <div class="flex items-center gap-[3vmin] bg-white rounded-2xl p-[3.2vmin] shadow-md border border-indigo-100">
-            <span class="text-[5vmin] shrink-0 leading-none w-[7.5vmin] text-center">&#9201;</span>
-            <p class="text-[3.4vmin] text-slate-700 leading-snug">You have <strong>30 seconds</strong> to answer</p>
+        {% if practice_first %}
+        <div class="{{ card }} w-[60vmin] shrink min-w-0 !border-amber-300 px-[3vmin] py-[2.4vmin] text-left flex flex-col justify-center" data-testid="intro-practice">
+            <p class="text-[2.5vmin] font-semibold uppercase tracking-widest text-amber-700 mb-[0.6vmin]">Up next</p>
+            <p class="text-[4.4vmin] font-bold leading-tight">A practice round</p>
+            <p class="text-[3.2vmin] font-semibold text-amber-700 leading-tight">It does not count.</p>
+            <p class="text-[2.7vmin] text-slate-700 leading-snug mt-[1.2vmin] mb-[1.4vmin]">Afterwards your phone shows your guess at half and double the width:</p>
+            {% for row in intro_widths %}
+            <div class="flex items-center gap-[2vmin] px-[1.6vmin] py-[0.9vmin] rounded-[1.2vmin] {% if row.best %}ring-[0.35vmin] ring-emerald-500{% endif %}">
+                <p class="flex-1 min-w-0 text-[2.6vmin] font-semibold leading-tight">{{ row.label }}{% if row.best %} <span class="text-[2.4vmin] text-emerald-700">best</span>{% endif %}</p>
+                <p class="font-mono text-[2.6vmin] text-slate-700 whitespace-nowrap">35 &plusmn; {{ row.sigma }}</p>
+                <p class="font-mono font-semibold text-[2.9vmin] text-indigo-600 w-[14vmin] text-right whitespace-nowrap">{{ row.points }} pts</p>
+            </div>
+            {% endfor %}
+            <p class="text-[2.4vmin] text-slate-600 leading-snug mt-[1.2vmin]">Here the jar held {{ intro_answer }}, so wider paid. Had it held {{ intro_other.answer }}, half as wide would have scored best.</p>
         </div>
-        <div class="flex items-center gap-[3vmin] bg-white rounded-2xl p-[3.2vmin] shadow-md border border-indigo-100">
-            <span class="text-[5vmin] shrink-0 leading-none w-[7.5vmin] text-center">&#128504;</span>
-            <p class="text-[3.4vmin] text-slate-700 leading-snug">Speed isn't scored — as long as you're under the 30-second limit</p>
-        </div>
-        <div class="flex items-center gap-[3vmin] bg-white rounded-2xl p-[3.2vmin] shadow-md border border-indigo-100">
-            <span class="text-[5vmin] shrink-0 leading-none w-[7.5vmin] text-center">&#129302;</span>
-            <p class="text-[3.4vmin] text-slate-700 leading-snug">Please don't use AI assistants</p>
-        </div>
+        {% endif %}
     </div>
 </div>
 {% endif %}
@@ -297,7 +190,7 @@
 {% elif game.phase.value == "question_intro" %}
 <!-- Question intro: context shown before timer starts -->
 <div class="flex-1 flex flex-col items-center justify-center p-[4vmin] bg-gradient-to-br from-indigo-50 via-purple-50 to-cyan-50 text-slate-900">
-    <span class="text-slate-500 text-[2.4vmin] mb-[2vmin]">Question {{ game.current_question_index + 1 }} of {{ game.questions | length }}</span>
+    <span class="text-slate-500 text-[2.4vmin] mb-[2vmin]">{{ game.question_label() }}{% if not game.current_question.practice %} of {{ game.questions | rejectattr("practice") | list | length }}{% endif %}</span>
     <div class="bg-white rounded-2xl shadow-md border border-indigo-100 px-[5vmin] py-[4vmin] max-w-[80vw]">
         <p class="text-[3.6vmin] leading-relaxed text-center">{{ game.current_question.intro | mini_markup }}</p>
     </div>
@@ -307,7 +200,7 @@
 <!-- Question: Show question with countdown -->
 <div class="flex-1 flex flex-col px-[3vmin] py-[2.5vmin]">
     <div class="flex items-center justify-between shrink-0 text-[2.6vmin] text-slate-600">
-        <span>Question {{ game.current_question_index + 1 }} of {{ game.questions | length }}</span>
+        <span>{{ game.question_label() }}{% if not game.current_question.practice %} of {{ game.questions | rejectattr("practice") | list | length }}{% endif %}</span>
         {% if game.current_question.unit %}
         <span>answers in <span class="font-mono text-slate-600">{{ game.current_question.unit }}</span></span>
         {% endif %}
@@ -321,9 +214,7 @@
 
     <div class="flex justify-between items-end shrink-0">
         <div id="estimate-count" class="text-[3vmin] text-slate-500"
-             hx-get="/fragments/estimate-count?{{ slug }}" hx-trigger="estimate_submitted from:#sse" hx-swap="innerHTML">
-            <span class="font-mono text-[4vmin] font-bold text-emerald-600">{{ game.get_current_estimates() | length }}</span> / {{ game.participants | length }} answered
-        </div>
+             hx-get="/fragments/estimate-count?{{ slug }}" hx-trigger="estimate_submitted from:#sse" hx-swap="innerHTML">{% include "fragments/estimate_count.html" %}</div>
         <div id="projector-countdown" class="text-[11vmin] font-mono font-bold leading-none text-indigo-600" data-deadline="{{ game.question_deadline or 0 }}" data-server-now="{{ server_now() }}">
         </div>
     </div>
@@ -383,16 +274,15 @@
     </div>
     <script>
     (function() {
-        var estimates = [{% for e in estimates %}{"mu":{{ e.mu | tojson }},"sigma":{{ e.sigma | tojson }}}{% if not loop.last %},{% endif %}{% endfor %}];
+        var estimates = [{% for e in estimates %}{"mu":{{ e.mu | tojson }},"sigma":{{ e.sigma | tojson }},"dist":{{ e.dist | tojson }}}{% if not loop.last %},{% endif %}{% endfor %}];
         var unit = {{ game.current_question.unit | tojson }};
-        var answer = {{ game.current_question.answer | tojson }};
         // Cancel any leftover reveal-zoom loop from a prior fragment swap.
         if (window.__distZoomRaf) { cancelAnimationFrame(window.__distZoomRaf); window.__distZoomRaf = null; }
         if (window.__distZoomTimer) { clearTimeout(window.__distZoomTimer); window.__distZoomTimer = null; }
-        // Robust crowd view (answer hidden here, so it is not unioned into range).
+        // Robust crowd view. The answer is not on this page: anyone can read its source.
         var r = computeRobustRange(estimates, null);
         function draw() {
-            renderDistChart("dist-chart", estimates, unit, answer, false, {xMin: r.xMin, xMax: r.xMax, fit: true});
+            renderDistChart("dist-chart", estimates, unit, null, false, {xMin: r.xMin, xMax: r.xMax, fit: true});
         }
         function go() {
             draw();
@@ -421,6 +311,9 @@
     {% endif %}
 
     <div class="shrink-0 text-center max-w-[75vw] relative pt-[1.5vmin]">
+        {% if game.current_question.practice %}
+        <p data-testid="practice-note" class="text-[2.7vmin] leading-snug font-semibold text-amber-700">Practice round: no points on the board</p>
+        {% endif %}
         <p class="text-[2.7vmin] leading-snug invisible" aria-hidden="true">{{ game.current_question.fun_fact | mini_markup }}</p>
     </div>
 </div>
@@ -441,7 +334,7 @@
     </div>
     <script>
     (function() {
-        var estimates = [{% for e in estimates %}{"mu":{{ e.mu | tojson }},"sigma":{{ e.sigma | tojson }}}{% if not loop.last %},{% endif %}{% endfor %}];
+        var estimates = [{% for e in estimates %}{"mu":{{ e.mu | tojson }},"sigma":{{ e.sigma | tojson }},"dist":{{ e.dist | tojson }}}{% if not loop.last %},{% endif %}{% endfor %}];
         var unit = {{ game.current_question.unit | tojson }};
         var answer = {{ game.current_question.answer | tojson }};
 
@@ -456,11 +349,15 @@
         var fin = computeRobustRange(estimates, answer);
         var s0 = crowd.xMin, s1 = crowd.xMax;
         var f0 = fin.xMin, f1 = fin.xMax;
+        // Ranges are in axis units (log10 of the value on a log axis), and the
+        // renderer takes them back in the same units, so the zoom below works
+        // for both kinds of axis. The answer needs converting to compare.
+        var answerAt = toAxis(answer, isLogChart(estimates));
 
         // When the answer sits outside the crowd view, linger on the crowd
         // first (an edge chevron points toward the answer), then zoom out to
         // bring it into frame. Near answers just settle quickly.
-        var far = answer < s0 || answer > s1;
+        var far = answerAt !== null && (answerAt < s0 || answerAt > s1);
         var hold = far ? 1100 : 100;
         var duration = far ? 2400 : 900;
 
@@ -476,9 +373,16 @@
 
         function easeInOut(t) { return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
 
+        // Draw a range, and remember it so a resize can redraw the same view.
+        var view = null;
+        function show(xMin, xMax) {
+            view = {xMin: xMin, xMax: xMax};
+            renderDistChart("reveal-chart", estimates, unit, answer, true, {xMin: xMin, xMax: xMax, fit: true, hideAnswerLabel: true});
+        }
+
         function go() {
             // Answer line (or off-screen chevron) visible throughout as the zoom target.
-            renderDistChart("reveal-chart", estimates, unit, answer, true, {xMin: s0, xMax: s1, fit: true, hideAnswerLabel: true});
+            show(s0, s1);
 
             var delay = 400 + hold, t0 = null, done = false;  // 400ms waits out the view-transition cross-fade
             function finish() {
@@ -489,7 +393,7 @@
                 window.__distZoomRaf = null;
                 if (window.__distZoomTimer) clearTimeout(window.__distZoomTimer);
                 window.__distZoomTimer = null;
-                renderDistChart("reveal-chart", estimates, unit, answer, true, {xMin: f0, xMax: f1, fit: true, hideAnswerLabel: true});
+                show(f0, f1);
             }
             function frame(now) {
                 if (done) return;
@@ -503,7 +407,7 @@
                 if (t >= 1) { finish(); return; }
                 var r = rangeAt(easeInOut(t));
                 try {
-                    renderDistChart("reveal-chart", estimates, unit, answer, true, {xMin: r.xMin, xMax: r.xMax, fit: true, hideAnswerLabel: true});
+                    show(r.xMin, r.xMax);
                 } catch (err) { /* finish() still lands the final frame */ }
             }
             window.__distZoomRaf = requestAnimationFrame(frame);
@@ -512,16 +416,14 @@
             // ends with the answer on screen.
             window.__distZoomTimer = setTimeout(finish, delay + duration + 600);
 
-            // After the zoom settles, redraw at the final range when the svg's
-            // box changes (late Tailwind CSS, fonts, fullscreen). While the
-            // animation runs, each frame re-measures anyway.
+            // Redraw the current view when the svg's box changes (late Tailwind
+            // CSS, fonts, fullscreen): while holding on the crowd, during the
+            // zoom and after it has settled.
             if (window.__distRO) window.__distRO.disconnect();
             var el = document.getElementById("reveal-chart");
             if (el && typeof ResizeObserver !== "undefined") {
                 window.__distRO = new ResizeObserver(function() {
-                    if (!window.__distZoomRaf) {
-                        renderDistChart("reveal-chart", estimates, unit, answer, true, {xMin: f0, xMax: f1, fit: true, hideAnswerLabel: true});
-                    }
+                    show(view.xMin, view.xMax);
                 });
                 window.__distRO.observe(el);
             }
@@ -539,17 +441,24 @@
     </div>
     {% endif %}
 
-    <p class="shrink-0 text-[2.7vmin] text-slate-700 max-w-[75vw] text-center leading-snug pt-[1.5vmin]">
-        {{ game.current_question.fun_fact | mini_markup }}
-    </p>
+    <div class="shrink-0 text-center max-w-[75vw] pt-[1.5vmin]">
+        {% if game.current_question.practice %}
+        <p data-testid="practice-note" class="text-[2.7vmin] leading-snug font-semibold text-amber-700">Practice round: no points on the board</p>
+        {% endif %}
+        <p class="text-[2.7vmin] leading-snug text-slate-700">{{ game.current_question.fun_fact | mini_markup }}</p>
+    </div>
 </div>
 
 {% elif game.phase.value == "question_scores" %}
 <!-- Question scores: top 5 -->
 <div class="flex-1 flex flex-col items-center justify-center px-[4vmin] py-[3vmin]">
-    <h2 class="text-[4.8vmin] font-bold mb-[3vmin]">Question {{ game.current_question_index + 1 }} Scores</h2>
+    <h2 class="text-[4.8vmin] font-bold mb-[3vmin]">{{ game.question_label() }} Scores</h2>
+    {% if game.current_question.practice %}
+    <p data-testid="practice-note" class="text-[2.7vmin] font-semibold text-amber-700 -mt-[1.5vmin] mb-[3vmin]">Practice round: no points on the board</p>
+    {% endif %}
 
     {% set results = game.get_question_results() %}
+    {% set lognormal = game.current_question.distribution == "lognormal" %}
     {% if results %}
     <div class="w-[85vw] max-w-[1400px]">
         <table class="w-full text-left table-fixed">
@@ -565,8 +474,13 @@
                 <tr class="text-slate-500 text-[2.2vmin] border-b-2 border-slate-200">
                     <th class="py-[1vmin]">#</th>
                     <th class="py-[1vmin]">Player</th>
+                    {% if lognormal %}
+                    <th class="py-[1vmin] text-right">Guess</th>
+                    <th class="py-[1vmin] font-mono text-right text-[3vmin] leading-none">&times;&divide;</th>
+                    {% else %}
                     <th class="py-[1vmin] font-mono text-right">&mu;</th>
                     <th class="py-[1vmin] font-mono text-right">&sigma;</th>
+                    {% endif %}
                     <th class="py-[1vmin] font-mono text-right">CRPS</th>
                     <th class="py-[1vmin] font-mono text-right">Points</th>
                 </tr>
@@ -576,9 +490,9 @@
                 <tr class="border-b border-slate-100">
                     <td class="py-[1.6vmin] text-slate-500 font-bold text-[2.8vmin]">{{ loop.index }}</td>
                     <td class="py-[1.6vmin] font-semibold text-[2.8vmin] truncate pr-[2vmin]">{{ r.nickname }}</td>
-                    <td class="py-[1.6vmin] font-mono text-right text-[2.6vmin]">{{ r.mu | fmt_compact }}</td>
-                    <td class="py-[1.6vmin] font-mono text-right text-[2.6vmin]">{{ r.sigma | fmt_compact }}</td>
-                    <td class="py-[1.6vmin] font-mono text-right text-[2.6vmin] text-slate-500">{{ "%.2f" | format(r.crps) }}</td>
+                    <td class="py-[1.6vmin] font-mono text-right text-[2.6vmin]">{{ (r | fmt_estimate).split(" \u00d7\u00f7 ")[0] if lognormal else r.mu | fmt_compact }}</td>
+                    <td class="py-[1.6vmin] font-mono text-right text-[2.6vmin]">{{ (r | fmt_estimate).split(" \u00d7\u00f7 ")[1] if lognormal else r.sigma | fmt_compact }}</td>
+                    <td class="py-[1.6vmin] font-mono text-right text-[2.6vmin] text-slate-500">{{ "%.2f" | format(r.crps) if 0.1 <= r.crps < 1000 else r.crps | fmt_compact }}</td>
                     <td class="py-[1.6vmin] font-mono text-right text-[3.2vmin] font-bold text-indigo-600">{{ "%.1f" | format(r.points) }}</td>
                 </tr>
                 {% endfor %}
@@ -631,6 +545,9 @@
 <div class="flex-1 flex flex-col items-center justify-center px-[4vmin] py-[3vmin]">
     <h2 class="text-[5.5vmin] font-bold mb-[3.5vmin]">Game Over!</h2>
 
+    {% if game.practice_only %}
+    <p data-testid="practice-only" class="text-[3.6vmin] text-slate-600 text-center mb-[3vmin]">This was practice only: no points counted, so there is no ranking.</p>
+    {% else %}
     {% set medals = {1: "\U0001f947", 2: "\U0001f948", 3: "\U0001f949"} %}
     {% set ranked = game.participants.values() | sort(attribute='total_score', reverse=True) %}
     <div class="w-[72vw] max-w-[1300px] space-y-[1.3vmin] mb-[3vmin]">
@@ -648,6 +565,7 @@
         {% endif %}
         {% endfor %}
     </div>
+    {% endif %}
 
     <p class="text-[3vmin] text-slate-600">Thanks for playing</p>
 </div>

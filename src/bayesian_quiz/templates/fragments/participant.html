@@ -1,3 +1,4 @@
+<div hidden data-screen="{{ game.screen_key }}"></div>
 {% if not participant %}
 <!-- Registration -->
 <div class="card border rounded-2xl p-6 mt-8">
@@ -42,310 +43,222 @@
 </div>
 
 {% elif game.phase.value == "intro" %}
-<!-- Intro slides, mirrored for phones -->
-<div class="mt-4">
-    <div class="flex items-center justify-between mb-4">
-        <p class="text-xs uppercase tracking-widest text-indigo-500 font-medium">How this quiz works</p>
-        <p class="text-xs font-mono text-slate-400">{{ game.intro_slide + 1 }}/{{ game.intro_slide_count }}</p>
+<!-- Intro slides, in step with the projector. Titles, examples and the curve
+     drawing are shared: see fragments/intro_shared.html. No script here. -->
+{% from "fragments/intro_shared.html" import intro_slides, intro_question, intro_answer, intro_guesses, intro_widths, intro_other, intro_arrows, intro_curve %}
+{% set intro_name = game.intro_slide_name %}
+{% set slide = intro_slides[intro_name] %}
+{% set soft = "text-slate-600 dark:text-slate-300" %}
+{% set number = "font-mono font-semibold text-indigo-600 dark:text-indigo-300 whitespace-nowrap" %}
+{# The example answer screen: drawn like the real one, but it is a picture, so nothing in it can be tapped. #}
+{% set example = "card border rounded-xl p-3 pointer-events-none select-none" %}
+{% set example_tag = "text-[11px] uppercase tracking-widest font-semibold text-purple-700 dark:text-purple-300 mb-1" %}
+{% set field_label = "text-[13px] leading-4 font-semibold" %}
+{% set field = "font-mono font-medium text-lg h-11 flex items-center justify-center rounded-xl border-[1.5px] border-slate-500 dark:border-slate-400 bg-white dark:bg-slate-800" %}
+{% set glyph = "text-lg font-semibold whitespace-nowrap " ~ soft %}
+{% set phone_button = "flex-1 h-9 inline-flex items-center justify-center gap-1 rounded-[10px] text-[13px] font-semibold whitespace-nowrap bg-indigo-100 text-indigo-900 dark:bg-indigo-900 dark:text-indigo-100" %}
+{% set pressed = "flex-1 h-9 inline-flex items-center justify-center gap-1 rounded-[10px] text-[13px] font-semibold whitespace-nowrap bg-indigo-700 text-white dark:bg-indigo-300 dark:text-indigo-950" %}
+<div class="mt-2" data-intro-slide="{{ game.intro_slide }}">
+    <div class="flex items-center justify-between mb-2">
+        <p class="text-xs uppercase tracking-widest text-indigo-600 dark:text-indigo-300 font-medium">How this quiz works</p>
+        <p class="text-xs font-mono {{ soft }}">{{ game.intro_slide + 1 }}/{{ game.intro_slide_count }}</p>
+    </div>
+    <h2 class="text-[22px] font-bold leading-tight mb-2">{{ slide.title }}</h2>
+
+{% if intro_name == "phrase" %}
+    <p class="text-sm {{ soft }} mb-2">Two numbers, read as one phrase.</p>
+    <div class="{{ example }}">
+        <p class="{{ example_tag }}">Example: fairly sure</p>
+        <p class="text-[15px] leading-5 font-semibold mb-2">{{ intro_question }}</p>
+        <div class="grid grid-cols-[1fr_auto_1fr] items-center gap-x-1.5 gap-y-1">
+            <p class="{{ field_label }}">Your best guess</p>
+            <span></span>
+            <p class="{{ field_label }}">Give or take</p>
+            <p class="{{ field }}">35</p>
+            <p class="{{ glyph }}" aria-hidden="true">&plusmn;</p>
+            <p class="{{ field }}">5</p>
+        </div>
+        <div class="flex gap-1.5 mt-1.5">
+            <span class="{{ phone_button }}">{{ intro_arrows("narrower") }} narrower</span>
+            <span class="{{ phone_button }}">{{ intro_arrows("wider") }} wider</span>
+        </div>
+        <div class="mt-2">
+            {{ intro_curve(35, 5, 2, 68, "The curve for 35 give or take 5", w=360, h=96, font=15, stroke=2, dark=true,
+                           ticks=[(30, 30, false), (35, 35, true), (40, 40, false)]) }}
+        </div>
+        <p class="text-sm text-center mt-1">68% chance between <b class="{{ number }}">30</b> and <b class="{{ number }}">40</b></p>
+    </div>
+    <div class="{{ example }} mt-2">
+        <p class="{{ example_tag }}">Not so sure? Go wider</p>
+        <div class="flex items-center gap-3">
+            <p class="font-mono font-medium text-lg whitespace-nowrap">35 &plusmn; 15</p>
+            <div class="flex-1 min-w-0">
+                {{ intro_curve(35, 15, 2, 68, "The curve for 35 give or take 15", w=240, h=64, peak=1 / 3, font=15, stroke=2, dark=true,
+                               ticks=[(20, 20, false), (35, 35, true), (50, 50, false)]) }}
+            </div>
+        </div>
+        <p class="text-sm text-center mt-1">68% chance between <b class="{{ number }}">20</b> and <b class="{{ number }}">50</b></p>
     </div>
 
-{% if game.intro_slide == 0 %}
-    <h2 class="text-2xl font-bold mb-4">Give your answer as a distribution</h2>
-    <div class="space-y-3">
-        <div class="card border rounded-xl p-4 flex items-start gap-3">
-            <span class="text-3xl text-indigo-500 font-mono leading-none">&#956;</span>
-            <div>
-                <p class="font-semibold">Mean</p>
-                <p class="text-sm text-slate-500">Your best estimate of the true value</p>
+{% elif intro_name == "scoring" %}
+    {% set tones = {"emerald": "text-emerald-700 dark:text-emerald-400", "amber": "text-amber-700 dark:text-amber-400", "red": "text-red-700 dark:text-red-400"} %}
+    <p class="text-sm {{ soft }} mb-3">Say the jar holds <b class="font-mono font-semibold text-emerald-700 dark:text-emerald-400">{{ intro_answer }}</b> jelly beans. Watch the points.</p>
+    <div class="space-y-2">
+        {% for g in intro_guesses %}
+        <div class="card border rounded-xl px-3 pt-2 pb-1">
+            <div class="flex items-center gap-3">
+                <div class="flex-1 min-w-0">
+                    <p class="text-sm font-semibold leading-tight {{ tones[g.tone] }}">{{ g.label }}</p>
+                    <p class="font-mono font-medium text-lg leading-tight whitespace-nowrap">{{ g.mu }} &plusmn; {{ g.sigma }}</p>
+                </div>
+                <p class="font-mono text-2xl font-semibold whitespace-nowrap {{ tones[g.tone] }}">{{ g.points }}<span class="text-sm"> pts</span></p>
             </div>
+            {{ intro_curve(g.mu, g.sigma, -8, 78, "The curve for " ~ g.mu ~ " give or take " ~ g.sigma ~ ", and the answer " ~ intro_answer,
+                           w=360, h=72, peak=5 / g.sigma, font=15, stroke=2, dark=true,
+                           marks=[(intro_answer, intro_answer)]) }}
         </div>
-        <div class="card border rounded-xl p-4 flex items-start gap-3">
-            <span class="text-3xl text-purple-500 font-mono leading-none">&#963;</span>
-            <div>
-                <p class="font-semibold">Std. deviation</p>
-                <p class="text-sm text-slate-500">How confident you are — smaller &sigma; means more confident</p>
-            </div>
-        </div>
-        <div class="card border rounded-xl p-4 flex items-start gap-3">
-            <span class="text-3xl leading-none">&#127919;</span>
-            <div>
-                <p class="font-semibold">Calibration wins</p>
-                <p class="text-sm text-slate-500">Right <em>and</em> confident scores highest. Wrong <em>and</em> confident is penalised.</p>
-            </div>
-        </div>
+        {% endfor %}
     </div>
+    <p class="text-sm mt-2">Every question is worth <strong>0 to 100 points</strong>.</p>
+    <p class="font-mono text-xs {{ soft }} mt-1">points = 100 &middot; e<sup>&minus;CRPS / scale</sup></p>
 
-{% elif game.intro_slide == 1 %}
-    <h2 class="text-xl font-bold mb-1">What is the Ultimate Answer to Life, The Universe, and Everything?</h2>
-    <p class="text-sm text-slate-500 mb-4 font-mono">answer = 42</p>
-    <div class="space-y-3">
-        <div class="card border rounded-xl p-4 flex items-center gap-3">
-            <div class="flex-1">
-                <p class="font-semibold text-emerald-600">Confident &amp; Correct</p>
-                <p class="font-mono text-sm text-slate-500">&mu;=42, &sigma;=1</p>
-            </div>
-            <p class="font-mono text-2xl font-bold text-emerald-600">98 pts</p>
+{% elif intro_name == "factor" %}
+    <p class="text-sm {{ soft }} mb-3">For answers that could be hundreds or millions. Your screen then shows <b class="font-mono text-slate-900 dark:text-slate-50">&times;&divide;</b> in place of <b class="font-mono text-slate-900 dark:text-slate-50">&plusmn;</b>.</p>
+    <div class="{{ example }}">
+        <p class="{{ example_tag }}">Example</p>
+        <div class="grid grid-cols-[1fr_auto_7.5rem] items-center gap-x-1.5 gap-y-1">
+            <p class="{{ field_label }}">Your best guess</p>
+            <span></span>
+            <p class="{{ field_label }}">Times or divide by</p>
+            <p class="{{ field }}">5000</p>
+            <p class="{{ glyph }}" aria-hidden="true">&times;&divide;</p>
+            <p class="{{ field }}">3</p>
         </div>
-        <div class="card border rounded-xl p-4 flex items-center gap-3">
-            <div class="flex-1">
-                <p class="font-semibold text-amber-600">Uncertain &amp; Correct</p>
-                <p class="font-mono text-sm text-slate-500">&mu;=42, &sigma;=20</p>
-            </div>
-            <p class="font-mono text-2xl font-bold text-amber-600">63 pts</p>
+        <div class="flex gap-1.5 mt-1.5">
+            <span class="{{ phone_button }}">&times;&divide;2</span>
+            <span class="{{ pressed }}">&times;&divide;3</span>
+            <span class="{{ phone_button }}">&times;&divide;10</span>
         </div>
-        <div class="card border rounded-xl p-4 flex items-center gap-3">
-            <div class="flex-1">
-                <p class="font-semibold text-red-600">Confident &amp; Wrong</p>
-                <p class="font-mono text-sm text-slate-500">&mu;=30, &sigma;=1</p>
-            </div>
-            <p class="font-mono text-2xl font-bold text-red-600">32 pts</p>
+        <div class="mt-2">
+            {{ intro_curve(3.69897, 0.47712, 1.69897, 5.69897, "The curve for 5000 times or divide by 3, on an axis where each step is ten times more",
+                           w=360, h=124, font=15, stroke=2, dark=true,
+                           ticks=[(2, "100", false), (3, "1000", false), (4, "10&thinsp;000" | safe, false), (5, "100&thinsp;000" | safe, false)],
+                           marks=[(2.69897, "500"), (4.69897, "50&thinsp;000" | safe)]) }}
         </div>
+        <p class="text-sm text-center mt-1">68% chance between <b class="{{ number }}">1670</b> and <b class="{{ number }}">15&thinsp;000</b></p>
     </div>
+    <p class="text-sm mt-3">Is the answer <b class="font-mono font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">500</b> or <b class="font-mono font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">50&thinsp;000</b>? Ten times too high costs exactly as much as ten times too low.</p>
 
-{% elif game.intro_slide == 2 %}
-    <h2 class="text-2xl font-bold mb-1">Continuous Ranked Probability Score</h2>
-    <p class="text-sm text-indigo-500 mb-3">Lower CRPS = better prediction.</p>
-    <div class="card border rounded-xl p-4 mb-3 text-center">
-        <math display="block" style="font-size: 1.05rem">
-            <mi>CRPS</mi><mo stretchy="false">(</mo><mi>F</mi><mo>,</mo><mi>y</mi><mo stretchy="false">)</mo><mo>=</mo>
-            <msubsup><mo>&#8747;</mo><mrow><mo>&#8722;</mo><mi>&#8734;</mi></mrow><mi>&#8734;</mi></msubsup>
-            <msup>
-                <mrow><mo>(</mo><mi>F</mi><mo stretchy="false">(</mo><mi>x</mi><mo stretchy="false">)</mo><mo>&#8722;</mo><mi>&#120793;</mi><mo>[</mo><mi>x</mi><mo>&#8805;</mo><mi>y</mi><mo>]</mo><mo>)</mo></mrow>
-                <mn>2</mn>
-            </msup>
-            <mo>&#8202;</mo><mi>d</mi><mi>x</mi>
-        </math>
-        <p class="text-xs text-slate-500 mt-2">F = your Gaussian CDF, y = the true answer</p>
-    </div>
-    <div class="card border rounded-xl p-4">
-        <table class="w-full text-left border-collapse">
-            <thead>
-                <tr class="border-b border-slate-300 dark:border-slate-600">
-                    <th class="py-2 pr-2 text-xs text-slate-500 font-medium">Answer = 42</th>
-                    <th class="py-2 px-2 text-center">
-                        <span class="text-indigo-500 font-semibold text-sm">Confident</span>
-                        <span class="block font-mono text-slate-400 text-xs font-normal">&sigma; = 1</span>
-                    </th>
-                    <th class="py-2 pl-2 text-center">
-                        <span class="text-purple-500 font-semibold text-sm">Uncertain</span>
-                        <span class="block font-mono text-slate-400 text-xs font-normal">&sigma; = 20</span>
-                    </th>
-                </tr>
-            </thead>
-            <tbody>
-                <tr class="border-b border-slate-200 dark:border-slate-700">
-                    <td class="py-3 pr-2">
-                        <span class="text-sm font-semibold">Accurate</span>
-                        <span class="block font-mono text-xs text-slate-400">&mu; = 42</span>
-                    </td>
-                    <td class="py-3 px-2 text-center font-mono text-lg font-bold text-emerald-600">0.23</td>
-                    <td class="py-3 pl-2 text-center font-mono text-lg text-slate-500">4.67</td>
-                </tr>
-                <tr class="border-b border-slate-200 dark:border-slate-700">
-                    <td class="py-3 pr-2">
-                        <span class="text-sm font-semibold">Pretty good</span>
-                        <span class="block font-mono text-xs text-slate-400">&mu; = 40</span>
-                    </td>
-                    <td class="py-3 px-2 text-center font-mono text-lg">1.46</td>
-                    <td class="py-3 pl-2 text-center font-mono text-lg text-slate-500">4.75</td>
-                </tr>
-                <tr>
-                    <td class="py-3 pr-2">
-                        <span class="text-sm font-semibold">Inaccurate</span>
-                        <span class="block font-mono text-xs text-slate-400">&mu; = 30</span>
-                    </td>
-                    <td class="py-3 px-2 text-center font-mono text-lg font-bold text-red-600">11.44</td>
-                    <td class="py-3 pl-2 text-center font-mono text-lg text-slate-500">7.46</td>
-                </tr>
-            </tbody>
-        </table>
-    </div>
-    <p class="text-sm text-slate-500 mt-3 text-center">Overconfidence when wrong is punished harder than honest uncertainty</p>
-
-{% elif game.intro_slide == 3 %}
-    <h2 class="text-2xl font-bold mb-4">Points range from 0 to 100. Higher is better.</h2>
-    <div class="card border rounded-xl p-6 text-center">
-        <p class="font-mono text-indigo-500 text-sm mb-2">points =</p>
-        <p class="font-mono font-bold text-3xl text-indigo-600 leading-none">
-            100 &middot; e<sup class="text-lg">&minus;CRPS / scale</sup>
-        </p>
-        <p class="text-sm text-slate-500 mt-3">where <em>scale</em> is set per question</p>
-    </div>
-    <div class="space-y-3 mt-4">
-        <div class="card border rounded-xl p-4 flex items-center gap-4">
-            <p class="font-mono text-2xl font-bold text-emerald-600 w-16">100</p>
-            <p class="text-sm text-slate-500">Perfect prediction (CRPS &rarr; 0)</p>
+{% elif intro_name == "play" %}
+    {% set practice_first = game.questions and game.questions[0].practice %}
+    <div class="space-y-2 mt-2">
+        <div class="card border rounded-xl px-3 py-1.5 flex items-center gap-3">
+            <span class="text-2xl leading-none shrink-0 w-7 text-center" aria-hidden="true">&#9201;</span>
+            <p class="text-sm"><strong>30 seconds</strong> per question. Speed is not scored.</p>
         </div>
-        <div class="card border rounded-xl p-4 flex items-center gap-4">
-            <p class="font-mono text-2xl font-bold text-indigo-600 w-16">37</p>
-            <p class="text-sm text-slate-500">Off by one scale unit</p>
+        <div class="card border rounded-xl px-3 py-1.5 flex items-center gap-3">
+            <span class="text-2xl leading-none shrink-0 w-7 text-center" aria-hidden="true">&#9999;&#65039;</span>
+            <p class="text-sm"><strong>Change your answer</strong> until the timer ends. Your latest edits are sent automatically.</p>
         </div>
-        <div class="card border rounded-xl p-4 flex items-center gap-4">
-            <p class="font-mono text-2xl font-bold text-slate-400 w-16">0</p>
-            <p class="text-sm text-slate-500">Wildly wrong (CRPS &rarr; &infin;)</p>
+        <div class="card border rounded-xl px-3 py-1.5 flex items-center gap-3">
+            <span class="text-2xl leading-none shrink-0 w-7 text-center" aria-hidden="true">&#129302;</span>
+            <p class="text-sm">Please don't use AI assistants.</p>
         </div>
     </div>
-
-{% elif game.intro_slide == 4 %}
-    <h2 class="text-2xl font-bold mb-4">How to play</h2>
-    <div class="space-y-3">
-        <div class="card border rounded-xl p-4 flex items-start gap-3">
-            <span class="text-2xl font-mono text-indigo-500 shrink-0">&#956;&#963;</span>
-            <p class="text-sm">Input a <strong>mean</strong> (your guess) and a <strong>standard deviation</strong> (how sure you are)</p>
+    {% if practice_first %}
+    <div class="card border !border-amber-400 dark:!border-amber-500 rounded-xl px-3 py-2.5 mt-2" data-testid="intro-practice">
+        <p class="text-[11px] uppercase tracking-widest font-semibold text-amber-700 dark:text-amber-400 mb-1">Up next, on this screen</p>
+        <p class="text-lg font-bold leading-tight">A practice round <span class="block text-amber-700 dark:text-amber-400">It does not count.</span></p>
+        <p class="text-sm {{ soft }} mt-1 mb-1">Afterwards you see your guess at half and double the width:</p>
+        {% for row in intro_widths %}
+        <div class="flex items-center gap-2 px-2 py-1 rounded-lg {% if row.best %}ring-2 ring-emerald-500{% endif %}">
+            <p class="flex-1 min-w-0 text-sm font-semibold leading-tight">{{ row.label }}{% if row.best %} <span class="text-xs text-emerald-700 dark:text-emerald-400">best</span>{% endif %}</p>
+            <p class="font-mono text-xs {{ soft }} whitespace-nowrap">35 &plusmn; {{ row.sigma }}</p>
+            <p class="font-mono text-sm font-semibold text-indigo-600 dark:text-indigo-300 w-[4.5rem] text-right whitespace-nowrap">{{ row.points }} pts</p>
         </div>
-        <div class="card border rounded-xl p-4 flex items-start gap-3">
-            <span class="text-2xl shrink-0">&#9201;</span>
-            <p class="text-sm">You have <strong>30 seconds</strong> to answer</p>
-        </div>
-        <div class="card border rounded-xl p-4 flex items-start gap-3">
-            <span class="text-2xl shrink-0">&#128504;</span>
-            <p class="text-sm">Speed isn't scored — as long as you're under the 30-second limit</p>
-        </div>
-        <div class="card border rounded-xl p-4 flex items-start gap-3">
-            <span class="text-2xl shrink-0">&#129302;</span>
-            <p class="text-sm">Please don't use AI assistants</p>
-        </div>
+        {% endfor %}
+        <p class="text-sm {{ soft }} mt-1">Here the jar held {{ intro_answer }}. Had it held {{ intro_other.answer }}, half as wide would have scored best.</p>
     </div>
+    {% endif %}
 {% endif %}
 </div>
 
 {% elif game.phase.value == "question_intro" %}
 <!-- Question intro -->
+{% set q = game.current_question %}
 <div class="text-center mt-8">
-    <p class="text-sm text-slate-500 mb-2">{{ participant.nickname }}</p>
-    <span class="text-sm text-slate-500">Question {{ game.current_question_index + 1 }}</span>
+    <p class="aq-muted text-sm mb-2">{{ participant.nickname }}</p>
+    <span class="aq-muted text-sm font-semibold">{{ game.question_label() }}</span>
     <h2 class="text-xl font-semibold mt-4">Get ready...</h2>
-    {% if game.current_question.intro %}
-    <p class="text-lg leading-relaxed mt-4 text-left">{{ game.current_question.intro | mini_markup }}</p>
+    {% if q.intro %}
+    <p class="text-lg leading-relaxed mt-4 text-left">{{ q.intro | mini_markup }}</p>
+    {% endif %}
+    {% if q.practice %}
+    <p class="aq-coach aq-coach-intro" data-testid="coaching"><strong>Practice round: it does not count.</strong> You give a best guess and how unsure you are. Unsure? Go wider. Sure? Go narrower. A narrow answer scores more when it is right, and much less when it is wrong.</p>
     {% endif %}
 </div>
 
 {% elif game.phase.value == "question_active" %}
 <!-- Question input -->
+{% set q = game.current_question %}
+{% set lognormal = q.distribution == "lognormal" %}
 {% set already_answered = game.current_question_index in participant.estimates %}
-<div class="mt-4">
-    <div class="text-center mb-6">
-        <p class="text-sm text-slate-500 mb-1">{{ participant.nickname }}</p>
-        <span class="text-sm text-slate-500">Question {{ game.current_question_index + 1 }}</span>
-        <div id="participant-countdown" class="text-3xl font-mono font-bold text-indigo-600 mt-2" data-deadline="{{ game.question_deadline or 0 }}" data-server-now="{{ server_now() }}">
-        </div>
-        <h2 class="text-xl font-semibold mt-2">{{ game.current_question.text | mini_markup }}</h2>
+{% set est = participant.estimates[game.current_question_index] if already_answered else none %}
+<div class="aq">
+    <div class="aq-head">
+        <p class="aq-muted aq-who"><strong>{{ game.question_label() }}</strong> &middot; {{ participant.nickname }}</p>
+        <div id="participant-countdown" class="aq-timer" data-deadline="{{ game.question_deadline or 0 }}" data-server-now="{{ server_now() }}"></div>
     </div>
-
-    {% set est = participant.estimates[game.current_question_index] if already_answered else none %}
-    {% if already_answered %}
-    <p class="text-center text-sm text-emerald-600 mb-3">You can still change your answer; edits are auto-submitted when the timer ends.</p>
+    <h2 class="aq-question">{{ q.text | mini_markup }}</h2>
+    {% if q.practice %}
+    <p class="aq-coach" data-testid="coaching"><strong>Practice round: it does not count.</strong> Unsure? Go wider. Sure? Go narrower. A narrow answer scores more when it is right, and much less when it is wrong.</p>
     {% endif %}
-    <form id="estimate-form" hx-post="/api/estimate?{{ slug }}" hx-swap="innerHTML" hx-target="#main-content" class="card border rounded-2xl p-6 space-y-6">
-        <div>
-            <label class="block text-sm font-medium mb-2">Your estimate (&mu;)</label>
-            <input
-                type="number"
-                name="mu"
-                step="any"
-                value="{{ "%g" | format(est.mu) if est else "" }}"
-                class="input-field w-full px-4 py-3 rounded-xl border text-lg font-mono"
-                placeholder="0"
-                required
-            >
+
+    <form id="estimate-form" class="aq-form" data-dist="{{ "lognormal" if lognormal else "normal" }}" data-unit="{{ q.unit }}" data-answered="{{ "true" if already_answered else "false" }}" hx-post="/api/estimate?{{ slug }}" hx-swap="innerHTML" hx-target="#main-content" hx-disabled-elt="find #submit-btn" novalidate autocomplete="off">
+        <div class="aq-fields">
+            <label for="estimate-mu" class="aq-label">Your best guess{% if not lognormal %} <span class="aq-greek" aria-hidden="true">&mu;</span>{% endif %}{% if q.unit %} <span class="aq-unit">in {{ q.unit }}</span>{% endif %}</label>
+            <span></span>
+            <label for="estimate-sigma" class="aq-label">{{ "Times or divide by" if lognormal else "Give or take" }}{% if not lognormal %} <span class="aq-greek" aria-hidden="true">&sigma;</span>{% endif %}</label>
+            <input id="estimate-mu" class="aq-input" type="text" inputmode="decimal" name="mu" value="{{ est.mu | fmt_input if est else "" }}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="next" aria-describedby="answer-range estimate-error">
+            <span class="aq-glyph" aria-hidden="true">{{ "&times;&divide;" | safe if lognormal else "&plusmn;" | safe }}</span>
+            <input id="estimate-sigma" class="aq-input" type="text" inputmode="decimal" name="sigma" value="{{ est.sigma | fmt_input if est else "" }}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" aria-describedby="answer-range estimate-error">
         </div>
 
-        <div>
-            <label class="block text-sm font-medium mb-2">Uncertainty (&sigma;)</label>
-            <input
-                type="number"
-                name="sigma"
-                inputmode="decimal"
-                step="any"
-                min="0.1"
-                value="{{ "%g" | format(est.sigma) if est else "" }}"
-                class="input-field w-full px-4 py-3 rounded-xl border text-lg font-mono"
-                placeholder="1"
-                required
-            >
+        <div class="aq-tools">
+            {% if not lognormal %}
+            <button type="button" class="aq-tool aq-sign" data-testid="sign-toggle" data-keep-focus aria-label="Switch between plus and minus">+/&minus;</button>
+            {% endif %}
+            <button type="button" class="aq-tool aq-step" data-testid="sigma-narrower" data-keep-focus aria-label="Narrower: more sure">
+                <svg viewBox="0 0 24 12" width="24" height="12" aria-hidden="true"><path d="M1 6h8M6 3l3 3-3 3M23 6h-8M18 3l-3 3 3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <span>narrower</span>
+            </button>
+            {% if lognormal %}
+            {% for factor in ["2", "3", "10"] %}
+            <button type="button" class="aq-tool aq-chip" data-testid="factor-chip" data-value="{{ factor }}" data-keep-focus aria-pressed="false" aria-label="Times or divide by {{ factor }}">&times;&divide;{{ factor }}</button>
+            {% endfor %}
+            {% endif %}
+            <button type="button" class="aq-tool aq-step" data-testid="sigma-wider" data-keep-focus aria-label="Wider: less sure">
+                <svg viewBox="0 0 24 12" width="24" height="12" aria-hidden="true"><path d="M9 6H1M4 3L1 6l3 3M15 6h8M20 3l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <span>wider</span>
+            </button>
         </div>
+
+        <svg id="answer-preview" data-state="empty" role="img" aria-label="Your curve"></svg>
+        <p id="answer-range" aria-live="polite"></p>
+        <p id="estimate-error" role="alert"></p>
 
         <button
             id="submit-btn"
             type="submit"
-            hx-disabled-elt="this"
+            class="aq-submit"
             data-label="{{ "Update Estimate" if already_answered else "Submit Estimate" }}"
+            data-state="{{ "saved" if already_answered else "idle" }}"
             {% if already_answered %}disabled{% endif %}
-            class="w-full py-3 px-6 bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-400 disabled:hover:bg-slate-400 text-white font-semibold rounded-xl transition-colors"
-        >
-            {{ "&#9989; Saved" | safe if already_answered else "Submit Estimate" }}
-        </button>
+        >{{ "&#10003; Saved" | safe if already_answered else "Submit Estimate" }}</button>
     </form>
-    {% if not already_answered %}
-    <p class="text-center text-xs text-slate-400 mt-3">You can change your answer until the timer ends, when your latest edits are auto-submitted.</p>
-    {% endif %}
+    <p class="aq-muted aq-foot">{% if already_answered %}You can still change your answer; edits are auto-submitted when the timer ends.{% else %}You can change your answer until the timer ends, when your latest edits are auto-submitted.{% endif %}</p>
 </div>
-<script>
-(function() {
-    var el = document.getElementById('participant-countdown');
-    if (!el) return;
-    var deadline = parseFloat(el.dataset.deadline);
-    var serverNow = parseFloat(el.dataset.serverNow);
-    // Correct for client clock skew: measure remaining time against the server's
-    // clock at render, then tick against the local clock from here on.
-    var remainingAtRenderMs = (deadline - serverNow) * 1000;
-    var endLocal = Date.now() + remainingAtRenderMs;
-    var btn = document.getElementById('submit-btn');
-    var form = document.getElementById('estimate-form');
-    if (form && btn) {
-        form.addEventListener('input', function() {
-            btn.disabled = false;
-            btn.textContent = btn.dataset.label;
-        });
-        form.addEventListener('htmx:beforeRequest', function() {
-            btn.textContent = 'Saving…';
-        });
-        // If the server rejects the submit (e.g. "Time expired" after clock
-        // skew), htmx won't swap the 4xx body in — surface it so the answer
-        // isn't silently lost.
-        form.addEventListener('htmx:afterRequest', function(evt) {
-            var xhr = evt.detail && evt.detail.xhr;
-            if (!xhr || xhr.status < 400 || xhr.status >= 500) return;
-            var msg = '';
-            try {
-                var tmp = document.createElement('div');
-                tmp.innerHTML = xhr.responseText || '';
-                msg = (tmp.textContent || '').trim();
-            } catch (e) { msg = ''; }
-            if (!msg) msg = "Couldn't save your answer";
-            btn.disabled = true;
-            btn.textContent = msg;
-            btn.classList.replace('bg-indigo-600', 'bg-slate-400');
-            btn.classList.replace('hover:bg-indigo-700', 'hover:bg-slate-400');
-        });
-    }
-    var expired = false;
-    function tick() {
-        var seconds = Math.max(0, Math.ceil((endLocal - Date.now()) / 1000));
-        el.textContent = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
-        el.className = seconds <= 10
-            ? 'text-3xl font-mono font-bold text-red-600 mt-2'
-            : 'text-3xl font-mono font-bold text-indigo-600 mt-2';
-        if (seconds <= 0 && !expired) {
-            expired = true;
-            var form = document.getElementById('estimate-form');
-            var muInput = form && form.querySelector('input[name="mu"]');
-            if (form && muInput && muInput.value !== '') {
-                var sigmaInput = form.querySelector('input[name="sigma"]');
-                if (!sigmaInput.value) sigmaInput.value = '1';
-                htmx.ajax('POST', form.getAttribute('hx-post'), {source: form, target: '#main-content', swap: 'innerHTML'});
-            } else if (btn) {
-                btn.disabled = true;
-                btn.textContent = 'Time\u2019s up';
-                btn.classList.replace('bg-indigo-600', 'bg-slate-400');
-                btn.classList.replace('hover:bg-indigo-700', 'hover:bg-slate-400');
-            }
-        }
-        if (seconds > 0) requestAnimationFrame(tick);
-    }
-    tick();
-})();
-</script>
+<script>window.AnswerInput && window.AnswerInput.init();</script>
 
 {% elif game.phase.value == "show_distribution" %}
 <!-- Aggregate distribution, correct answer still hidden -->
@@ -362,9 +275,9 @@
     </div>
     <script>
     (function() {
-        var estimates = [{% for e in estimates %}{"mu":{{ e.mu | tojson }},"sigma":{{ e.sigma | tojson }}}{% if not loop.last %},{% endif %}{% endfor %}];
+        var estimates = [{% for e in estimates %}{"mu":{{ e.mu | tojson }},"sigma":{{ e.sigma | tojson }},"dist":{{ e.dist | tojson }}}{% if not loop.last %},{% endif %}{% endfor %}];
         var unit = {{ game.current_question.unit | tojson }};
-        var own = {% if own %}{"mu":{{ own.mu | tojson }},"sigma":{{ own.sigma | tojson }}}{% else %}null{% endif %};
+        var own = {% if own %}{"mu":{{ own.mu | tojson }},"sigma":{{ own.sigma | tojson }},"dist":{{ own.dist | tojson }}}{% else %}null{% endif %};
         // answer deliberately omitted — it must not reach phones before the reveal
         renderDistChart("participant-dist-chart", estimates, unit, null, false, {fontScale: 1.8, own: own});
     })();
@@ -385,41 +298,67 @@
 <div class="text-center mt-8">
     <p class="text-sm text-slate-500 mb-2">{{ participant.nickname }}</p>
     <h2 class="text-xl font-semibold mb-4">{{ game.current_question.text | mini_markup }}</h2>
+    {% if game.current_question.practice %}
+    <p data-testid="practice-note" class="text-sm font-semibold text-amber-600 mb-4">Practice round: no points on the board</p>
+    {% endif %}
 
     <div class="card border rounded-2xl p-6 mb-4">
         <p class="text-sm text-slate-500 mb-2">Correct answer</p>
         <p class="text-4xl font-mono font-bold text-emerald-600">
-            {{ game.current_question.answer | fmt_number }} {{ game.current_question.unit }}
+            {{ game.current_question.answer | fmt_answer }} {{ game.current_question.unit }}
         </p>
     </div>
 
-    {% if game.current_question_index in participant.estimates %}
+    {% set own = participant.estimates[game.current_question_index] if game.current_question_index in participant.estimates else none %}
+    {% if own %}
     <div class="card border rounded-2xl p-6 mb-4">
         <p class="text-sm text-slate-500 mb-2">Your estimate</p>
-        <p class="text-2xl font-mono">
-            {{ "%.1f" | format(participant.estimates[game.current_question_index].mu) }}
-            &plusmn; {{ "%.1f" | format(participant.estimates[game.current_question_index].sigma) }}
-        </p>
+        <p data-testid="own-estimate" class="text-2xl font-mono">{{ own | fmt_estimate }}</p>
         {% if game.current_question_index in participant.scores %}
-        <p class="text-lg font-mono font-bold text-indigo-600 mt-2">
+        <p data-testid="own-points" class="text-lg font-mono font-bold text-indigo-600 mt-2">
             {{ "%.1f" | format(participant.scores[game.current_question_index]) }} pts
         </p>
         {% endif %}
     </div>
+    {% if game.current_question.practice %}
+    {% set rows = game.sigma_what_if(participant.id) %}
+    {% if rows %}
+    {% set top = rows | map(attribute="points") | max %}
+    {# Points shown as equal count as equal, and a tie goes to the player. #}
+    {% set best = 1 if rows[1].points > top - 0.05 else (0 if rows[0].points == top else 2) %}
+    <div data-testid="practice-panel" class="card border rounded-2xl p-4 mb-4 text-left">
+        <p class="text-sm text-slate-500 mb-2 text-center">Same guess, different width</p>
+        {% for row in rows %}
+        <div class="flex items-center gap-2 px-2 py-2 rounded-lg {% if loop.index0 == best %}ring-2 ring-emerald-500{% endif %}">
+            <span class="flex-1 min-w-0">
+                <span class="block font-semibold">{{ row.label }}{% if loop.index0 == best %} <span class="text-xs font-semibold text-emerald-600">best</span>{% endif %}</span>
+                <span class="block font-mono text-xs text-slate-500">{{ {"mu": own.mu, "sigma": row.sigma, "dist": own.dist} | fmt_estimate }}</span>
+            </span>
+            <span class="font-mono font-bold text-indigo-600 shrink-0">{{ "%.1f" | format(row.points) }} pts</span>
+        </div>
+        {% endfor %}
+        <p class="text-sm text-slate-500 mt-3">
+            {%- if top < 0.05 %}Too far off for any of these widths: narrower pays when you are close and costs when you are not.
+            {%- elif best == 0 %}You were close, so narrower would have paid more, but it costs you when you are further off.
+            {%- elif best == 1 %}Your width was the best of the three: narrower pays when you are close and costs when you are not.
+            {%- else %}You were further off, so wider would have paid more: narrower only pays when you are close.
+            {%- endif %}</p>
+    </div>
+    {% endif %}
+    {% endif %}
     {% endif %}
 
     {% set estimates = game.get_current_estimates() %}
-    {% set own = participant.estimates[game.current_question_index] if game.current_question_index in participant.estimates else none %}
     {% if estimates %}
     <div class="rounded-2xl border border-slate-200 bg-white p-2 mb-4">
         <svg id="participant-reveal-chart" class="w-full h-auto" viewBox="0 0 800 320" preserveAspectRatio="xMidYMid meet"></svg>
     </div>
     <script>
     (function() {
-        var estimates = [{% for e in estimates %}{"mu":{{ e.mu | tojson }},"sigma":{{ e.sigma | tojson }}}{% if not loop.last %},{% endif %}{% endfor %}];
+        var estimates = [{% for e in estimates %}{"mu":{{ e.mu | tojson }},"sigma":{{ e.sigma | tojson }},"dist":{{ e.dist | tojson }}}{% if not loop.last %},{% endif %}{% endfor %}];
         var unit = {{ game.current_question.unit | tojson }};
         var answer = {{ game.current_question.answer | tojson }};
-        var own = {% if own %}{"mu":{{ own.mu | tojson }},"sigma":{{ own.sigma | tojson }}}{% else %}null{% endif %};
+        var own = {% if own %}{"mu":{{ own.mu | tojson }},"sigma":{{ own.sigma | tojson }},"dist":{{ own.dist | tojson }}}{% else %}null{% endif %};
         renderDistChart("participant-reveal-chart", estimates, unit, answer, true, {fontScale: 1.8, own: own});
     })();
     </script>
@@ -436,7 +375,10 @@
 <!-- Player's rank for this question -->
 <div class="text-center mt-8">
     <p class="text-sm text-slate-500 mb-2">{{ participant.nickname }}</p>
-    <h2 class="text-xl font-semibold mb-6">Question {{ game.current_question_index + 1 }} Scores</h2>
+    <h2 class="text-xl font-semibold {{ "mb-1" if game.current_question.practice else "mb-6" }}">{{ game.question_label() }} Scores</h2>
+    {% if game.current_question.practice %}
+    <p data-testid="practice-note" class="text-sm font-semibold text-amber-600 mb-6">Practice round: no points on the board</p>
+    {% endif %}
 
     {% set results = game.get_question_results() %}
     {% set ns = namespace(rank=none) %}
@@ -450,7 +392,7 @@
         <div class="card border rounded-xl px-4 py-2 flex items-center gap-3 {% if r.participant_id == participant.id %}ring-2 ring-indigo-500{% endif %}">
             <span class="text-lg font-bold text-slate-400 w-6 text-center shrink-0">{{ loop.index }}</span>
             <span class="flex-1 font-semibold truncate">{{ r.nickname }}</span>
-            <span class="font-mono text-xs text-slate-500 shrink-0">{{ "%.1f" | format(r.mu) }} &plusmn; {{ "%.1f" | format(r.sigma) }}</span>
+            <span class="font-mono text-xs text-slate-500 shrink-0">{{ r | fmt_estimate }}</span>
             <span class="font-mono font-bold text-indigo-600 w-14 text-right shrink-0">{{ "%.1f" | format(r.points) }}</span>
         </div>
         {% endfor %}
@@ -496,10 +438,15 @@
 {% set ns = namespace(rank=none) %}
 {% for p in sorted_ps %}{% if p.id == participant.id %}{% set ns.rank = loop.index %}{% endif %}{% endfor %}
 <div class="text-center mt-16">
+    {% if not game.practice_only %}
     <div class="text-6xl mb-4">&#127881;</div>
+    {% endif %}
     <h2 class="text-2xl font-bold mb-2">Game Over!</h2>
     <p class="text-slate-500">Thanks for playing, {{ participant.nickname }}!</p>
 
+    {% if game.practice_only %}
+    <p data-testid="practice-only" class="card border rounded-2xl p-6 mt-8">This was practice only: no points counted, so there is no ranking.</p>
+    {% else %}
     {% set medals = {1: "\U0001f947", 2: "\U0001f948", 3: "\U0001f949"} %}
     <div class="space-y-2 mt-8 text-left">
         {% for p in sorted_ps %}
@@ -542,6 +489,7 @@
             {% endif %}
         {% endif %}
     </div>
+    {% endif %}
 </div>
 
     <div class="mt-8 flex flex-col items-center gap-3">

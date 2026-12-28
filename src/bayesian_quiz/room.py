@@ -9,6 +9,11 @@ is expressed as multiples of it:
 - a **typical** player is off by a few informed sigmas and reports a σ that is too small,
 - a **guessing** player is far off and much too confident.
 
+On a lognormal question the same room works in logarithms: the informed sigma is a "times or
+divide by" factor, and every error and reported uncertainty is a multiple of its logarithm.
+Points there are scored on the log scale and `Scale` is a factor too, so the size of the
+answer makes no difference.
+
 `Scale` is then chosen so that the median well-informed player gets about 75 points, which
 keeps them inside the 60 to 90 band where the game is fun: a good answer is clearly
 rewarded, and there is still room at the top for a great one.
@@ -22,11 +27,20 @@ import random
 import statistics
 from dataclasses import dataclass
 
-from bayesian_quiz.scoring import crps_normal, crps_to_points
+from bayesian_quiz.scoring import crps_normal, crps_scale, crps_to_points
+from bayesian_quiz.state import LOGNORMAL, MAX_FACTOR, NORMAL
 
 TARGET_POINTS = 75.0
 BAND = (60.0, 90.0)
 _NICE_MANTISSAS = (1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0)
+
+# Round factors to choose the Scale of a lognormal question from. The steps below 1.5 serve
+# quantities that a well-informed player knows to within some percent; the top is where a
+# well-informed player's factor of MAX_FACTOR lands.
+FACTOR_SCALES: tuple[float, ...] = (
+    1.01, 1.02, 1.03, 1.05, 1.1, 1.2, 1.3, 1.5, 2.0, 3.0, 5.0,
+    *(m * 10.0**e for e in range(1, 10) for m in (1.0, 2.0, 3.0, 5.0)),
+)
 
 
 @dataclass(frozen=True)
@@ -62,20 +76,39 @@ class RoomResult:
         return BAND[0] <= self.informed <= BAND[1]
 
 
-def _draw_crps(player: PlayerType, informed_sigma: float, rng: random.Random) -> float:
+def _draw_crps(
+    player: PlayerType, informed_sigma: float, max_sigma: float, rng: random.Random
+) -> float:
     error_sd = player.error * informed_sigma
     mu = rng.gauss(0.0, error_sd)
     sigma = error_sd * player.confidence * math.exp(rng.gauss(0.0, _SIGMA_JITTER))
-    return crps_normal(mu, sigma, 0.0)
+    return crps_normal(mu, min(sigma, max_sigma), 0.0)
+
+
+def _check_informed_sigma(informed_sigma: float, distribution: str, answer: float | None) -> None:
+    if distribution == LOGNORMAL:
+        if not 1 < informed_sigma <= MAX_FACTOR:
+            raise ValueError(
+                f"informed factor must be greater than 1 and at most {MAX_FACTOR:.0f},"
+                f" got {informed_sigma}"
+            )
+        if answer is not None and not 0 < answer < math.inf:
+            raise ValueError(f"a lognormal question needs a positive answer, got {answer}")
+    elif informed_sigma <= 0 or not math.isfinite(informed_sigma):
+        raise ValueError(f"informed sigma must be positive, got {informed_sigma}")
 
 
 def _crps_samples(
-    informed_sigma: float, players_per_type: int, seed: int
+    informed_sigma: float, players_per_type: int, seed: int, distribution: str
 ) -> dict[str, list[float]]:
     rng = random.Random(seed)
+    max_sigma = math.inf
+    if distribution == LOGNORMAL:
+        informed_sigma = math.log(informed_sigma)
+        max_sigma = math.log(MAX_FACTOR)  # the most the app accepts
     return {
         player.name: sorted(
-            _draw_crps(player, informed_sigma, rng) for _ in range(players_per_type)
+            _draw_crps(player, informed_sigma, max_sigma, rng) for _ in range(players_per_type)
         )
         for player in ROOM
     }
@@ -86,23 +119,31 @@ def _quantile(sorted_values: list[float], q: float) -> float:
 
 
 def simulate_room(
-    informed_sigma: float, scale: float, *, players_per_type: int = 2000, seed: int = 0
+    informed_sigma: float,
+    scale: float,
+    *,
+    distribution: str = NORMAL,
+    answer: float | None = None,
+    players_per_type: int = 2000,
+    seed: int = 0,
 ) -> RoomResult:
     """Points of a simulated room for one question at a given Scale.
 
-    The result does not depend on the answer itself, only on how far off players are.
+    The result does not depend on the answer itself, only on how far off players are. On a
+    lognormal question `informed_sigma` and `scale` are both factors greater than 1. An
+    `answer` given with one is only checked for being positive.
     """
-    if informed_sigma <= 0 or not math.isfinite(informed_sigma):
-        raise ValueError(f"informed sigma must be positive, got {informed_sigma}")
+    _check_informed_sigma(informed_sigma, distribution, answer)
     if scale <= 0 or not math.isfinite(scale):
         raise ValueError(f"scale must be positive, got {scale}")
-    samples = _crps_samples(informed_sigma, players_per_type, seed)
+    samples = _crps_samples(informed_sigma, players_per_type, seed, distribution)
+    unit = crps_scale(distribution, scale)
     median, low, high = {}, {}, {}
     for name, crps in samples.items():
         # points fall as CRPS rises, so the low quartile of points is the high one of CRPS
-        median[name] = crps_to_points(statistics.median(crps), scale)
-        low[name] = crps_to_points(_quantile(crps, 0.75), scale)
-        high[name] = crps_to_points(_quantile(crps, 0.25), scale)
+        median[name] = crps_to_points(statistics.median(crps), unit)
+        low[name] = crps_to_points(_quantile(crps, 0.75), unit)
+        high[name] = crps_to_points(_quantile(crps, 0.25), unit)
     return RoomResult(scale=scale, median=median, low=low, high=high)
 
 
@@ -116,17 +157,34 @@ def nice_scales(around: float) -> list[float]:
     ]
 
 
-def suggest_scale(informed_sigma: float, *, seed: int = 0) -> RoomResult:
-    """The round `Scale` that puts the median well-informed player nearest 75 points."""
-    if informed_sigma <= 0 or not math.isfinite(informed_sigma):
-        raise ValueError(f"informed sigma must be positive, got {informed_sigma}")
-    informed_crps = statistics.median(_crps_samples(informed_sigma, 2000, seed)["well-informed"])
-    exact = informed_crps / -math.log(TARGET_POINTS / 100.0)
+def suggest_scale(
+    informed_sigma: float,
+    *,
+    distribution: str = NORMAL,
+    answer: float | None = None,
+    seed: int = 0,
+) -> RoomResult:
+    """The round `Scale` that puts the median well-informed player nearest 75 points.
+
+    On a lognormal question it is one of `FACTOR_SCALES`. `distribution` and `answer` mean
+    the same as in `simulate_room`.
+    """
+    _check_informed_sigma(informed_sigma, distribution, answer)
+    samples = _crps_samples(informed_sigma, 2000, seed, distribution)
+    informed_crps = statistics.median(samples["well-informed"])
+    if distribution == LOGNORMAL:
+        candidates = FACTOR_SCALES
+    else:
+        candidates = nice_scales(informed_crps / -math.log(TARGET_POINTS / 100.0))
     best = min(
-        nice_scales(exact),
-        key=lambda s: abs(crps_to_points(informed_crps, s) - TARGET_POINTS),
+        candidates,
+        key=lambda s: abs(
+            crps_to_points(informed_crps, crps_scale(distribution, s)) - TARGET_POINTS
+        ),
     )
-    return simulate_room(informed_sigma, best, seed=seed)
+    return simulate_room(
+        informed_sigma, best, distribution=distribution, answer=answer, seed=seed
+    )
 
 
 def informed_sigma_from_panel(answer: float, estimates: list[tuple[float, float]]) -> float:

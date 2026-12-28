@@ -64,6 +64,24 @@ function plain(value) {
   return Number(value.toPrecision(10)).toString();
 }
 
+// Log-normal questions are answered with a best guess and a "times or divide by" factor. Their
+// Sigma and Scale are such factors too. Data built before the field existed is all normal.
+const isLog = (q) => q.distribution === "lognormal";
+const estimateText = (q, mu, sigma) => `${fmt(mu)} ${isLog(q) ? "×÷" : "±"} ${fmt(sigma)}`;
+const scaleText = (q) => `${isLog(q) ? "×÷ " : ""}${plain(q.scale)}`;
+
+const FLAG_LABEL = {
+  surprising: "panel was confidently wrong",
+  wide: "guesses span a wide range",
+  sharp: "an expert can nail it",
+  small: "small numbers: check the unit",
+  narrow: "factor close to 1: ± would do",
+};
+const FLAG_HELP = {
+  wide: "A ± answer fits badly here. If the answer can only be positive, ask Claude to make it a times-or-divide-by question.",
+  narrow: "A well-informed player is sure to within a factor of 1.5. Ask Claude to make it an ordinary ± question.",
+};
+
 const STATUS_LABEL = { verified: "Passed independent check", draft: "Not checked yet", failed: "Failed the check" };
 
 // ---------- persistence ----------
@@ -211,8 +229,8 @@ function detailRows(q) {
     if (check.ambiguity) add("Ambiguity raised", check.ambiguity);
     if (check.wording) add("Wording note", check.wording);
   }
-  if (q.panel?.length) add("Blind estimates", q.panel.map(([mu, sigma]) => `${fmt(mu)} ± ${fmt(sigma)}`).join("   "), true);
-  if (q.sigma) add("Informed sigma", `${plain(q.sigma)} ${q.unit}`);
+  if (q.panel?.length) add("Blind estimates", q.panel.map(([mu, sigma]) => estimateText(q, mu, sigma)).join("   "), true);
+  if (q.sigma) add(...(isLog(q) ? ["Informed factor", `×÷ ${plain(q.sigma)}`] : ["Informed sigma", `${plain(q.sigma)} ${q.unit}`]));
   add("Writer's notes", q.notes);
   return rows;
 }
@@ -227,6 +245,7 @@ function card(q, why) {
   node.querySelector(".qid").textContent = q.id;
   node.querySelector(".theme").textContent = q.theme;
   node.querySelector(".kind").textContent = q.kind;
+  if (isLog(q)) node.querySelector(".kind").after(el("span", { class: "chip log", text: "×÷ times or divide by", title: "Log-normal: players answer with a best guess and a factor" }));
   const pill = node.querySelector(".pill");
   pill.textContent = STATUS_LABEL[q.status] || q.status;
   pill.classList.add(q.status);
@@ -234,8 +253,7 @@ function card(q, why) {
   if (q.fetch) flags.append(el("span", { text: "live answer", title: "The answer changes over time; a fetch script prints today's value" }));
   if (q.fun) flags.append(el("span", { text: `appeal ${q.fun.toFixed(1)} of 5`, title: "How much the simulated players said they would enjoy this question" }));
   for (const flag of q.flags || []) {
-    const label = { surprising: "panel was confidently wrong", wide: "guesses span a wide range", sharp: "an expert can nail it", small: "small numbers: check the unit" }[flag] || flag;
-    flags.append(el("span", { text: label }));
+    flags.append(el("span", { text: FLAG_LABEL[flag] || flag, ...(FLAG_HELP[flag] ? { title: FLAG_HELP[flag] } : {}) }));
   }
   const intro = node.querySelector(".intro");
   if (q.intro) markup(intro, q.intro); else intro.remove();
@@ -248,7 +266,7 @@ function card(q, why) {
   answer.querySelector(".unit").textContent = q.unit;
   answer.classList.toggle("masked", state.hideAnswers && !state.revealed.has(q.id));
   const scale = node.querySelector(".scale");
-  scale.append("Scale ", el("b", { text: plain(q.scale) }), q.scaled ? "" : " (writer's guess, room not run yet)");
+  scale.append(isLog(q) ? "Scale factor " : "Scale ", el("b", { text: scaleText(q) }), q.scaled ? "" : " (writer's guess, room not run yet)");
   node.querySelector(".room").append(roomBars(q));
   markup(node.querySelector(".factoid"), q.factoid);
   node.querySelector("dl.detail").append(...detailRows(q));
@@ -285,7 +303,7 @@ function filtered() {
   const rows = state.bank.filter((q) => {
     if (f.theme !== "all" && q.theme !== f.theme) return false;
     if (f.status !== "all" && q.status !== f.status) return false;
-    if (f.kind === "live" ? !q.fetch : f.kind !== "all" && q.kind !== f.kind) return false;
+    if (f.kind === "live" ? !q.fetch : f.kind === "lognormal" ? !isLog(q) : f.kind !== "all" && q.kind !== f.kind) return false;
     if (!words.length) return true;
     const hay = `${q.id} ${q.question} ${q.intro} ${q.factoid} ${q.source} ${q.unit}`.toLowerCase();
     return words.every((word) => hay.includes(word));
@@ -326,7 +344,9 @@ function quizText() {
     if (!q) continue;
     const lines = [];
     if (q.intro) lines.push(`Intro: ${q.intro}`);
-    lines.push(`Question: ${q.question}`, `Answer: ${plain(q.answer)}`, `Unit: ${q.unit}`, `Scale: ${plain(q.scale)}`, `Factoid: ${q.factoid}`);
+    lines.push(`Question: ${q.question}`, `Answer: ${plain(q.answer)}`, `Unit: ${q.unit}`);
+    if (isLog(q)) lines.push("Distribution: lognormal");
+    lines.push(`Scale: ${plain(q.scale)}`, `Factoid: ${q.factoid}`);
     if (notes) {
       lines.push(`Id: ${q.id}`, `Source: ${q.source}`);
       if (q.sigma) lines.push(`Sigma: ${plain(q.sigma)}`);
@@ -355,7 +375,7 @@ function renderQuiz() {
     const q = state.byId.get(id);
     const title = el("div", { class: "t" });
     markup(title, q.question);
-    const sub = el("div", { class: "s", text: `${q.id} · ${fmt(q.answer)} ${q.unit} · Scale ${plain(q.scale)}${q.fetch ? " · live answer" : ""}${q.status === "verified" ? "" : " · NOT VERIFIED"}` });
+    const sub = el("div", { class: "s", text: `${q.id} · ${fmt(q.answer)} ${q.unit} · Scale ${scaleText(q)}${isLog(q) ? " · times or divide by" : ""}${q.fetch ? " · live answer" : ""}${q.status === "verified" ? "" : " · NOT VERIFIED"}` });
     const ops = el("div", { class: "ops" },
       el("button", { type: "button", class: "btn", "data-op": "up", "data-id": id, "aria-label": "Move earlier", text: "↑", ...(index === 0 ? { disabled: "" } : {}) }),
       el("button", { type: "button", class: "btn", "data-op": "down", "data-id": id, "aria-label": "Move later", text: "↓", ...(index === picks.length - 1 ? { disabled: "" } : {}) }),
@@ -397,9 +417,10 @@ function renderMethod() {
     el("ul", {},
       el("li", { text: "A writer drafts the question and must read the answer from a source it opens, or compute it with code it runs. Memory is not allowed as a source." }),
       el("li", { text: "A checker sees only the text that goes on the projector. It has to reproduce the number from a primary source it finds itself, and report any second reading that gives a different number. A question passes only if the two numbers agree and no ambiguity is raised." }),
-      el("li", { text: "A panel of simulated players answers blind with a mean and a sigma, as a well-informed person in the room would in 30 seconds. Their misses and stated uncertainty give the informed sigma." })),
+      el("li", { text: "A panel of simulated players answers blind, as a well-informed person in the room would in 30 seconds: with a mean and a sigma, or on a times-or-divide-by question with a best guess and a factor. Their misses and stated uncertainty give the informed sigma, or the informed factor." })),
     el("h2", { text: "How Scale is set" }),
     p("A simulated room of well-informed, typical and guessing players plays each question. Scale is the round number that gives the median well-informed player about 75 points, inside the 60 to 90 band. The three small bars on each card show the median score of each kind of player. This is a first Scale: a real room will tell more."),
+    p("Questions whose sensible guesses run from, say, thousands to millions are marked ×÷ times or divide by. They are scored on the log scale: ten times too high costs the same as ten times too low. Their Scale is a factor as well, chosen for the same 75 points."),
     el("h2", { text: "What a failed question means" }),
     p("The checker got a different number, could not find a source, or found a second defensible reading. Failed questions are reworded or corrected and checked again by a fresh checker, or dropped."));
   const themes = new Map();

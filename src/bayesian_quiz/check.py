@@ -14,7 +14,10 @@ errors, or warnings with ``--strict``.
 Besides the fields the app shows, a question may carry these optional fields, which the
 app ignores:
 
-``Sigma``      the 1σ uncertainty of a well-informed player; `Scale` is checked against it
+``Sigma``      the 1σ uncertainty of a well-informed player; `Scale` is checked against it.
+               With ``Distribution: lognormal`` it is that player's "times or divide by"
+               factor instead, and must be greater than 1 (3 means: within a factor of 3);
+               `Scale` is then a factor greater than 1 too
 ``Fetch``      path (relative to the quiz file) of a script that prints today's answer
 ``Tolerance``  how far today's answer may be from `Answer` before it counts as stale
 ``Source``, ``Id``, ``Theme``, ``Kind``, ``As-Of``, ``Checked``  notes for the organiser
@@ -32,10 +35,18 @@ from pathlib import Path
 
 from bayesian_quiz.questions import QUIZZES_DIR, QuizBlock, parse_quiz_blocks, question_from_block
 from bayesian_quiz.room import BAND, simulate_room, suggest_scale
+from bayesian_quiz.state import LOGNORMAL, MAX_FACTOR, Question
 
-# The participant page's sigma input has min="0.1" and results show one decimal.
-SMALLEST_COMFORTABLE_SCALE = 0.5
-APP_FIELDS = {"intro", "question", "answer", "unit", "scale", "factoid"}
+# The answer screen takes any decimal, but a Scale below this means typing numbers such as
+# 0.05 against the clock, and score tables round guesses above 1 to one decimal.
+SMALLEST_COMFORTABLE_SCALE = 0.1
+LARGEST_PLAUSIBLE_FACTOR_SCALE = 1000.0
+# A well-informed sigma above this fraction of a positive answer: answer - sigma to
+# answer + sigma spans more than a factor of four. tools/bank.py flags the same as "wide".
+WIDE_SIGMA = 0.6
+APP_FIELDS = {
+    "intro", "question", "answer", "unit", "scale", "factoid", "distribution", "practice",
+}
 NOTE_FIELDS = {"id", "theme", "kind", "source", "sigma", "tolerance", "as-of", "fetch", "checked"}
 MAX_QUESTION_CHARS = 220
 MAX_INTRO_CHARS = 400
@@ -163,31 +174,86 @@ def _check_fetch(
             report.notes.append(f"line {block.line}: today's value {_format_number(today)} ✓")
 
 
-def _check_scale(report: Report, block: QuizBlock, scale: float, *, verbose: bool) -> None:
-    if scale < SMALLEST_COMFORTABLE_SCALE:
-        report.warn(
-            block.field_lines.get("scale", block.line),
-            f"Scale {_format_number(scale)} is small: players cannot enter an uncertainty"
-            " below 0.1 and the app shows one decimal; ask in a smaller unit"
-            " (percent instead of a fraction, ms instead of s)",
-        )
+def _check_sigma(report: Report, block: QuizBlock, question: Question) -> float | None:
+    """The well-informed player's Sigma if the room can be simulated with it, else None."""
     sigma = _number(report, block, "sigma")
     if sigma is None:
+        return None
+    line = block.field_lines["sigma"]
+    if question.distribution != LOGNORMAL:
+        if sigma > 0:
+            return sigma
+        report.error(line, "Sigma must be positive")
+    elif sigma <= 1:
+        report.error(line, "Sigma of a lognormal question is a factor: it must be greater than 1")
+    elif sigma > MAX_FACTOR:
+        report.error(line, "Sigma of a lognormal question must be at most 1 million")
+    elif math.isfinite(question.answer):  # a non-finite answer has its own error
+        return sigma
+    return None
+
+
+def _lognormal_advice(question: Question, sigma: float) -> str | None:
+    """Advice for a normal question that would be easier to answer as a lognormal one."""
+    if question.distribution == LOGNORMAL or question.answer <= 0:
+        return None
+    if sigma <= WIDE_SIGMA * question.answer:
+        return None
+    return (
+        f"Sigma {_format_number(sigma)} is more than {WIDE_SIGMA:.0%} of the answer, so"
+        " sensible guesses differ by more than a factor of four:"
+        " consider Distribution: lognormal (Sigma is then a factor, such as 3)"
+    )
+
+
+def _check_scale(report: Report, block: QuizBlock, question: Question, *, verbose: bool) -> None:
+    scale = question.scale
+    lognormal = question.distribution == LOGNORMAL
+    # A lognormal Scale is a factor: it says nothing about the size of the numbers typed.
+    if not lognormal and scale < SMALLEST_COMFORTABLE_SCALE:
+        report.warn(
+            block.field_lines.get("scale", block.line),
+            f"Scale {_format_number(scale)} is small: players would have to type numbers such"
+            " as 0.05 in 30 seconds, and guesses above 1 are shown with one decimal;"
+            " ask in a smaller unit"
+            " (percent instead of a fraction, ms instead of s)",
+        )
+    sigma = _check_sigma(report, block, question)
+    if sigma is None:
+        # Without a Sigma there is no room to simulate, but a Scale left over from
+        # scoring in the question's own units still stands out: no factor is that big.
+        if lognormal and scale > LARGEST_PLAUSIBLE_FACTOR_SCALE:
+            report.warn(
+                block.field_lines.get("scale", block.line),
+                f"Scale {_format_number(scale)} is a factor on a lognormal question:"
+                " a guess that many times too high or too low would still score about 37"
+                " points. If it was meant in the question's own units, replace it with a"
+                " factor such as 5, or add Sigma to get a suggestion",
+            )
         return
-    if sigma <= 0:
-        report.error(block.field_lines["sigma"], "Sigma must be positive")
-        return
-    room = simulate_room(sigma, scale)
+    mode = {"distribution": question.distribution, "answer": question.answer}
+    room = simulate_room(sigma, scale, **mode)
+    advice = _lognormal_advice(question, sigma)
     scale_line = block.field_lines.get("scale", block.line)
     if not room.in_band:
-        better = suggest_scale(sigma)
+        better = suggest_scale(sigma, **mode)
+        if better.in_band:
+            suggestion = f"try Scale {_format_number(better.scale)} ({better.informed:.0f} points)"
+            if lognormal:
+                suggestion += ". Scale is a factor on a lognormal question, like Sigma"
+        else:  # only a factor within a fraction of a percent of 1
+            suggestion = "no round factor fits so small a Sigma, use Distribution: normal"
         report.warn(
             scale_line,
             f"with Scale {_format_number(scale)} a well-informed player"
-            f" (sigma {_format_number(sigma)})"
+            f" ({'factor' if lognormal else 'sigma'}"
+            f" {_format_number(sigma)})"
             f" gets about {room.informed:.0f} points, outside {BAND[0]:.0f} to {BAND[1]:.0f};"
-            f" try Scale {_format_number(better.scale)} ({better.informed:.0f} points)",
+            f" {suggestion}"
+            + (f". Also, {advice}" if advice else ""),
         )
+    elif advice:
+        report.warn(block.field_lines["sigma"], advice)
     if verbose:
         medians = ", ".join(f"{name} {points:.0f}" for name, points in room.median.items())
         report.notes.append(f"line {block.line}: simulated room medians: {medians}")
@@ -222,9 +288,19 @@ def check_text(
         if not math.isfinite(question.answer):
             report.error(block.field_lines["answer"], "Answer is not a finite number")
         if "scale" not in block.fields:
-            report.warn(block.line, "no Scale: the app will use 10, which rarely fits")
+            report.warn(
+                block.line,
+                "no Scale: the app will use 10, a factor of ten"
+                if question.distribution == LOGNORMAL
+                else "no Scale: the app will use 10, which rarely fits",
+            )
         elif not math.isfinite(question.scale) or question.scale <= 0:
-            report.error(block.field_lines["scale"], "Scale must be a positive number")
+            report.error(
+                block.field_lines["scale"],
+                "Scale of a lognormal question must be a finite factor, more than 1"
+                if question.distribution == LOGNORMAL
+                else "Scale must be a positive number",
+            )
         if not question.unit:
             report.warn(block.line, "no Unit: players will not know what to answer in")
         if not question.text:
@@ -252,7 +328,7 @@ def check_text(
 
         scale_ok = math.isfinite(question.scale) and question.scale > 0
         if scale_ok:
-            _check_scale(report, block, question.scale, verbose=verbose)
+            _check_scale(report, block, question, verbose=verbose)
         if "fetch" in block.fields and math.isfinite(question.answer):
             _check_fetch(report, block, question.answer, fetch=fetch, replay=replay)
     return report

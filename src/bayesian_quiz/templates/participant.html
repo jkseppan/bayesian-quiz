@@ -4,6 +4,7 @@
 
 {% block head %}
 <script src="{{ static_url('dist-chart.js') }}"></script>
+<script src="{{ static_url('answer-input.js') }}"></script>
 <style>
     @media (prefers-color-scheme: dark) {
         body { background: #0f172a; color: #f8fafc; }
@@ -15,6 +16,108 @@
         .card { background: #ffffff; border-color: #e2e8f0; }
         .input-field { background: #ffffff; border-color: #cbd5e1; color: #0f172a; }
     }
+
+    /* ---- The answer screen (fragments/participant.html, question_active) ----
+       Plain CSS, not utility classes: the sizes here are promises (44 px touch
+       targets, 16 px inputs, the whole block above an open keyboard). */
+    :root {
+        --aq-muted: #475569;
+        --aq-accent: #4f46e5;
+        --aq-field: #ffffff;
+        --aq-field-border: #64748b;
+        --aq-tool: #e0e7ff;
+        --aq-tool-text: #312e81;
+        --aq-on: #4338ca;
+        --aq-on-text: #ffffff;
+        --aq-danger: #b91c1c;
+        --aq-coach: #eef2ff;
+        --aq-coach-text: #312e81;
+        --aq-ghost: #94a3b8;
+        --aq-page: #f8fafc;
+    }
+    @media (prefers-color-scheme: dark) {
+        :root {
+            --aq-muted: #cbd5e1;
+            --aq-accent: #a5b4fc;
+            --aq-field: #1e293b;
+            --aq-field-border: #94a3b8;
+            --aq-tool: #312e81;
+            --aq-tool-text: #e0e7ff;
+            --aq-on: #a5b4fc;
+            --aq-on-text: #1e1b4b;
+            --aq-danger: #fca5a5;
+            --aq-coach: #1e1b4b;
+            --aq-coach-text: #e0e7ff;
+            --aq-ghost: #64748b;
+            --aq-page: #0f172a;
+        }
+    }
+    .aq-muted { color: var(--aq-muted); }
+    /* The timer row stays in sight when the keyboard scrolls the question away. */
+    .aq-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; position: -webkit-sticky; position: sticky; top: 0; z-index: 5; background: var(--aq-page); }
+    .aq-who { font-size: 14px; line-height: 20px; margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .aq-timer { font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: 26px; line-height: 30px; min-width: 4ch; text-align: right; color: var(--aq-accent); font-variant-numeric: tabular-nums; flex: none; }
+    .aq-timer.aq-urgent { color: var(--aq-danger); }
+    .aq-question { font-size: 18px; line-height: 24px; font-weight: 600; margin: 4px 0 10px; overflow-wrap: anywhere; }
+    .aq-coach { background: var(--aq-coach); color: var(--aq-coach-text); font-size: 14px; line-height: 19px; border-radius: 12px; padding: 8px 12px; margin: 0 0 10px; }
+    .aq-coach-intro { margin-top: 16px; text-align: left; }
+    .aq-form { margin: 0; }
+    .aq-fields { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: 6px; row-gap: 4px; align-items: end; }
+    .aq-form[data-dist="lognormal"] .aq-fields { grid-template-columns: minmax(0, 1fr) auto minmax(0, 7.5rem); }
+    .aq-label { font-size: 13px; line-height: 16px; font-weight: 600; overflow-wrap: anywhere; }
+    .aq-unit { display: inline-block; max-width: 100%; font-weight: 500; color: var(--aq-muted); }
+    .aq-greek { font-family: 'JetBrains Mono', monospace; font-weight: 500; color: var(--aq-muted); }
+    .aq-glyph { align-self: center; font-size: 18px; font-weight: 600; color: var(--aq-muted); min-width: 12px; text-align: center; white-space: nowrap; }
+    .aq-input {
+        box-sizing: border-box; width: 100%; min-width: 0; height: 48px; margin: 0; padding: 0 7px;
+        font-family: 'JetBrains Mono', monospace; font-size: 18px; font-weight: 500; text-align: center;
+        color: inherit; background: var(--aq-field); border: 1.5px solid var(--aq-field-border); border-radius: 12px;
+        outline: none; -webkit-appearance: none; appearance: none;
+    }
+    .aq-input.aq-long { font-size: 16px; }
+    .aq-input:focus { border-color: var(--aq-accent); box-shadow: 0 0 0 2px var(--aq-accent); }
+    .aq-input.aq-next:not(:focus) { border-style: dashed; border-color: var(--aq-accent); }
+    .aq-input[aria-invalid="true"] { border-color: var(--aq-danger); box-shadow: 0 0 0 1px var(--aq-danger); }
+    @keyframes aq-bump { from { background: var(--aq-tool); } to { background: var(--aq-field); } }
+    .aq-input.aq-bump { animation: aq-bump 0.35s ease-out; }
+    .aq-tools { display: flex; gap: 6px; margin-top: 6px; }
+    .aq-tool {
+        box-sizing: border-box; flex: 1 1 0; min-width: 44px; height: 44px; margin: 0; padding: 0 2px;
+        display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+        font: inherit; font-size: 15px; font-weight: 600; line-height: 1; white-space: nowrap;
+        color: var(--aq-tool-text); background: var(--aq-tool); border: 0; border-radius: 10px;
+        touch-action: manipulation; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; cursor: pointer;
+    }
+    .aq-tool:active { filter: brightness(0.9); }
+    .aq-tool[aria-pressed="true"] { background: var(--aq-on); color: var(--aq-on-text); }
+    .aq-step span { font-size: 11px; font-weight: 600; letter-spacing: -0.01em; }
+    .aq-sign { flex: 0 0 56px; font-family: 'JetBrains Mono', monospace; }
+    #answer-preview { display: block; width: 100%; height: 60px; margin-top: 6px; overflow: visible; }
+    @media (min-width: 400px) { #answer-preview { height: 72px; } }
+    #answer-preview .aq-tails { fill: var(--aq-accent); fill-opacity: 0.14; stroke: none; }
+    #answer-preview .aq-core { fill: var(--aq-accent); fill-opacity: 0.34; stroke: none; }
+    #answer-preview .aq-line { fill: none; stroke: var(--aq-accent); stroke-width: 2; stroke-linejoin: round; }
+    #answer-preview .aq-mid { stroke: var(--aq-accent); stroke-width: 1.5; stroke-dasharray: 3 3; }
+    #answer-preview .aq-axis, #answer-preview .aq-tick { stroke: var(--aq-ghost); stroke-width: 1; }
+    #answer-preview .aq-ghost { fill: none; stroke: var(--aq-ghost); stroke-width: 1.5; stroke-dasharray: 4 4; }
+    #answer-preview .aq-num { font-family: 'JetBrains Mono', monospace; font-size: 11px; fill: var(--aq-muted); }
+    #answer-preview .aq-num-mid { font-weight: 600; fill: currentColor; }
+    #answer-range, #estimate-error { font-size: 14px; line-height: 18px; text-align: center; margin: 2px 0 0; min-height: 36px; display: grid; place-items: center; }
+    #answer-range:empty, #estimate-error:empty:not(.aq-soft) { min-height: 0; margin: 0; }
+    #answer-range b { font-family: 'JetBrains Mono', monospace; font-weight: 600; color: var(--aq-accent); }
+    .aq-nowrap { white-space: nowrap; }
+    .aq-range-unit { display: inline-block; max-width: 100%; }
+    #answer-range.aq-hint { color: var(--aq-muted); }
+    #answer-range.aq-warn { color: var(--aq-danger); font-weight: 600; }
+    #estimate-error { color: var(--aq-danger); font-weight: 600; }
+    .aq-submit {
+        box-sizing: border-box; display: block; width: 100%; min-height: 48px; margin: 8px 0 0; padding: 8px 16px;
+        font: inherit; font-size: 16px; font-weight: 600; color: #ffffff; background: #4f46e5; border: 0; border-radius: 12px;
+        touch-action: manipulation; cursor: pointer;
+    }
+    .aq-submit[data-state="saved"] { background: #047857; }
+    .aq-submit[data-state="off"] { background: #475569; }
+    .aq-foot { font-size: 12px; line-height: 16px; text-align: center; margin: 10px 0 0; }
 </style>
 {% endblock %}
 

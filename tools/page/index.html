@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Quiz question bank</title>
-<meta name="claude:search" content="A private question bank for the Bayesian Quiz, a live estimation quiz where players answer with a mean and an uncertainty. The organiser browses fact-checked numeric questions by theme, sees each answer, source and suggested Scale, picks questions for a quiz night and exports them as a quiz file. It also holds a shortlist for the next event and a short form for the organiser's preferences. A question picker or quiz builder.">
+<meta name="claude:search" content="A private question bank for the Bayesian Quiz, a live estimation quiz where players answer with a best guess and an uncertainty. The organiser browses fact-checked numeric questions by theme, sees each answer, source and suggested Scale, picks questions for a quiz night and exports them as a quiz file. It also holds a shortlist for the next event and a short form for the organiser's preferences. A question picker or quiz builder.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
@@ -60,6 +60,7 @@
         <option value="knowledge">Knowledge</option>
         <option value="surprise">Surprise</option>
         <option value="live">Answer changes over time</option>
+        <option value="lognormal">Times or divide by (×÷)</option>
       </select>
       <select id="f-sort" aria-label="Order">
         <option value="id">By theme</option>
@@ -153,7 +154,7 @@
       </div>
       <div class="need">
         <h2><label for="n-log">Questions that ask for a power of ten</label></h2>
-        <p>Some quantities span orders of magnitude, where a normal distribution fits badly. The bank asks those as “10 to the power x: what is x?”.</p>
+        <p>Some quantities span orders of magnitude, where a ± answer fits badly. New questions ask for the number itself, answered with a best guess and a “times or divide by” factor. Older ones ask “10 to the power x: what is x?”.</p>
         <select id="n-log">
           <option value="">Not decided</option>
           <option value="yes">Fine, the room likes them</option>

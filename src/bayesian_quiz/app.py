@@ -5,10 +5,13 @@ import hashlib
 import io
 import json
 import logging
+import math
 import os
+import re
 import secrets
 import time
 from contextlib import asynccontextmanager
+from decimal import Decimal
 from pathlib import Path
 from typing import Annotated
 from uuid import uuid4
@@ -31,6 +34,7 @@ from fastapi.templating import Jinja2Templates
 from .questions import _SAFE_SLUG, list_quizzes
 from .state import (
     GRACE_PERIOD_SECONDS,
+    LOGNORMAL,
     QUESTION_DURATION_SECONDS,
     GameManager,
     GamePhase,
@@ -97,25 +101,25 @@ def _fmt_answer(value: float) -> str:
         return f"{int(value):,}".replace(",", " ")
     if abs(value) >= 1:
         return f"{value:,.2f}".replace(",", " ").rstrip("0").rstrip(".")
-    return f"{float(f'{value:.3g}'):g}"
+    return _fmt_input(float(f"{value:.3g}"))  # never "7.5e-06"
 
 
 templates.env.filters["fmt_answer"] = _fmt_answer
 
 
 def _fmt_compact(value: float) -> str:
-    """Compact numeric formatting for dense score tables (1.07B, 21.9, 0.002)."""
+    """Compact numeric formatting for dense score tables (3T, 1.07B, 21.9, 0.002)."""
     if value == 0:
         return "0.0"
     a = abs(value)
     if a >= 99995:  # rounds to >= 100k at 3 significant digits
         # Round to 3 significant digits BEFORE picking the tier, so 999,999
         # becomes 1M, not 1000k.
-        for divisor, suffix in ((1e9, "B"), (1e6, "M"), (1e3, "k")):
+        for divisor, suffix in ((1e12, "T"), (1e9, "B"), (1e6, "M"), (1e3, "k")):
             rounded = float(f"{value / divisor:.3g}")
             if 1 <= abs(rounded) < 1000:
                 return f"{rounded:g}{suffix}"
-        return f"{float(f'{value / 1e9:.3g}'):g}B"
+        return f"{float(f'{value / 1e12:.3g}'):g}T"  # 1000T and up
     if a >= 1:
         return f"{value:,.1f}".replace(",", " ")
     return f"{float(f'{value:.3g}'):g}"
@@ -127,8 +131,54 @@ templates.env.filters["fmt_compact"] = _fmt_compact
 _MARKS = {"*": "\x01", "+": "\x02", "`": "\x03"}
 
 
+def _fmt_input(value: float) -> str:
+    """A number as a player would type it: shortest exact form, no exponent, no ".0"."""
+    if value == int(value) and abs(value) < 1e16:  # above that, repr() has no ".0"
+        return str(int(value))
+    return format(Decimal(repr(value)), "f")
+
+
+templates.env.filters["fmt_input"] = _fmt_input
+
+
+def _fmt_estimate(estimate) -> str:
+    """An estimate as text: "35 ± 5" (normal) or "5 000 \u00d7\u00f7 3" (lognormal)."""
+    get = estimate.get if isinstance(estimate, dict) else lambda key: getattr(estimate, key)
+    mu = _fmt_compact(get("mu")).removesuffix(".0")
+    sigma = get("sigma")
+    if get("dist") != LOGNORMAL:
+        return f"{mu} ± {_fmt_compact(sigma).removesuffix('.0')}"
+    if sigma >= 1000:
+        factor = _fmt_compact(sigma).removesuffix(".0")
+    elif sigma >= 1.01:
+        factor = f"{sigma:.3g}"
+    else:
+        factor = f"{sigma:g}"  # three digits would turn 1.004 into a meaningless 1
+    return f"{mu} \u00d7\u00f7 {factor}"
+
+
+templates.env.filters["fmt_estimate"] = _fmt_estimate
+
+
+_PLAIN_NUMBER = re.compile(r"[+-]?([0-9]+([.,][0-9]*)?|[.,][0-9]+)([eE][+-]?[0-9]+)?")
+
+
+def _parse_number(text: str, name: str) -> float:
+    """Read a number the way people type or paste one on a phone.
+
+    Accepts a decimal comma or point, any kind of space (as a thousands separator or
+    around the number) and the Unicode minus. A lone comma is always the decimal
+    separator. Raises ValueError, naming the field for the player, for anything else.
+    """
+    compact = re.sub(r"\s+", "", text).replace("\u2212", "-")
+    if _PLAIN_NUMBER.fullmatch(compact):
+        value = float(compact.replace(",", "."))
+        if math.isfinite(value):
+            return value
+    raise ValueError(f"{name} must be a number")
+
+
 def _mini_markup(text: str) -> markupsafe.Markup:
-    import re
     escaped = str(markupsafe.escape(text))
     escaped = re.sub(r"\\([*+`])", lambda m: _MARKS[m.group(1)], escaped)
     result = re.sub(r"`([^`]+)`", r"<code>\1</code>", escaped)
@@ -304,6 +354,9 @@ def _serialize_state(game: GameManager) -> dict:
             {
                 "text": question.text,
                 "unit": question.unit,
+                "label": state.question_label(),
+                "distribution": question.distribution,
+                "practice": question.practice,
             }
             if question and state.phase in _QUESTION_VISIBLE_PHASES
             else None
@@ -327,7 +380,11 @@ async def events(request: Request):
             yield "retry: 500\n"
             yield _sse_message(
                 "connected",
-                json.dumps({"phase": game.state.phase.value, "boot": BOOT_ID}),
+                json.dumps({
+                    "phase": game.state.phase.value,
+                    "screen": game.state.screen_key,
+                    "boot": BOOT_ID,
+                }),
             )
 
             while not game._shutting_down:
@@ -440,12 +497,8 @@ async def fragment_projector(request: Request):
 @app.get("/fragments/estimate-count", response_class=HTMLResponse)
 async def fragment_estimate_count(request: Request):
     _slug, game = _get_game(request)
-    s = game.state
-    n = len(s.get_current_estimates())
-    total = len(s.participants)
-    return HTMLResponse(
-        f'<span class="font-mono text-2xl font-bold text-emerald-600">{n}</span>'
-        f" / {total} answered"
+    return templates.TemplateResponse(
+        request, "fragments/estimate_count.html", {"game": game.state}
     )
 
 
@@ -529,8 +582,8 @@ async def register(
 @app.post("/api/estimate", response_class=HTMLResponse)
 async def submit_estimate(
     request: Request,
-    mu: Annotated[float, Form()],
-    sigma: Annotated[float, Form()],
+    mu: Annotated[str, Form()] = "",
+    sigma: Annotated[str, Form()] = "",
     participant_id: Annotated[str | None, Cookie()] = None,
 ):
     slug, game = _get_game(request)
@@ -542,7 +595,13 @@ async def submit_estimate(
         return HTMLResponse("<p>Participant not found</p>", status_code=404)
 
     try:
-        await game.submit_estimate(participant_id, mu, sigma)
+        question = game.state.current_question
+        lognormal = question is not None and question.distribution == LOGNORMAL
+        await game.submit_estimate(
+            participant_id,
+            _parse_number(mu, "Best guess" if lognormal else "Estimate"),
+            _parse_number(sigma, "Factor" if lognormal else "Uncertainty"),
+        )
     except ValueError as e:
         return HTMLResponse(f"<p>{e}</p>", status_code=400)
     return templates.TemplateResponse(
