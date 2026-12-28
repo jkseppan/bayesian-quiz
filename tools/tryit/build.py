@@ -10,12 +10,16 @@ state the demo needs, the reveal screens, the page's own styles and the wording 
 refusal. It writes tools/tryit/dist/ with those fragments embedded in index.html and the
 app's two static scripts copied beside it unchanged.
 
-Nothing of the answer screen is written by hand here. What the page does itself, because
+It also steps a game through the intro slides and keeps each one as the projector and
+as a phone show it (see "the intro slides" below).
+
+Nothing of the answer screen or of the slides is written by hand here. What the page does itself, because
 it has no server, lives in crps.js and app-port.js; this script runs both under node
 against the Python and refuses to build when they disagree.
 """
 
 import asyncio
+import base64
 import hashlib
 import html
 import json
@@ -111,6 +115,11 @@ def quiz_text() -> str:
 
 os.environ.setdefault("QUIZMASTER_PASS", "build-only")
 os.environ[f"QUIZ_{SLUG.upper()}"] = quiz_text()
+# The same quiz without its log-normal questions: only to see which intro slide it drops.
+PLAIN_SLUG = SLUG + "plain"
+os.environ[f"QUIZ_{PLAIN_SLUG.upper()}"] = (
+    "\n\n".join(b for b in quiz_text().strip().split("\n\n") if "lognormal" not in b) + "\n"
+)
 
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -120,6 +129,7 @@ from bayesian_quiz.questions import parse_quiz_blocks  # noqa: E402
 from bayesian_quiz.room import _SIGMA_JITTER, BAND, ROOM, simulate_room  # noqa: E402
 from bayesian_quiz.scoring import crps_lognormal, crps_to_points, points_estimate  # noqa: E402
 from bayesian_quiz.state import (  # noqa: E402
+    INTRO_SLIDES,
     LOGNORMAL,
     GameManager,
     GamePhase,
@@ -795,17 +805,22 @@ def one(pattern: str, text: str, what: str, flags: int = 0) -> re.Match:
     return found[0]
 
 
+# The two elements of the page that stand for a phone's <body>: the demo and the phone
+# beside the intro slides.
+PHONE_SCOPE = ":is(#tryit-screen, #slides-phone)"
+
+
 def app_styles(page: str) -> str:
     """The participant page's own <style> blocks, with the rules that the app puts on
-    <body> moved to the element that plays the phone's screen here."""
+    <body> moved to the elements that play a phone's screen here."""
     blocks = re.findall(r"<style>(.*?)</style>", page.split("</head>")[0], re.DOTALL)
     if len(blocks) != 2:
         fail(f"expected two <style> blocks in the participant page's head, found {len(blocks)}")
     css = "\n".join(blocks)
-    css, bodies = re.subn(r"(?m)^(\s*)body(\s*\{)", r"\1#tryit-screen\2", css)
+    css, bodies = re.subn(r"(?m)^(\s*)body(\s*\{)", rf"\1{PHONE_SCOPE}\2", css)
     css, codes = re.subn(
         r"(?m)^(\s*)code(\s*\+\s*code)?(\s*\{)",
-        lambda m: f"{m.group(1)}#tryit-screen code{' + code' if m.group(2) else ''}{m.group(3)}",
+        lambda m: f"{m.group(1)}{PHONE_SCOPE} code{' + code' if m.group(2) else ''}{m.group(3)}",
         css,
     )
     if bodies != 3 or codes != 2:
@@ -950,6 +965,115 @@ def template(name: str, fragment: str) -> str:
     return f'<template id="frag-{name}">\n{fragment.strip()}\n</template>'
 
 
+# ------------------------------------------------------------------ the intro slides
+
+
+def capture_intro() -> dict:
+    """The intro as the real app shows it: the projector page, and for each slide the
+    projector fragment and the fragment on a player's phone."""
+    games.clear()
+    game = get_or_create_game(SLUG)
+    demo = Player(NICKNAME)
+    viewer = TestClient(app)
+    page = viewer.get(f"/projector?{SLUG}")
+    qr = viewer.get(f"/api/qr?{SLUG}")
+    if page.status_code != 200 or qr.status_code != 200:
+        fail("the projector page or its QR code could not be fetched")
+    advance(game)  # lobby -> intro
+    slides = []
+    for index, name in enumerate(game.state.intro_slides):
+        if game.state.phase != GamePhase.INTRO or game.state.intro_slide != index:
+            fail(f"expected intro slide {index}, the game is at {game.state.phase}")
+        projector = viewer.get(f"/fragments/projector?{SLUG}")
+        if projector.status_code != 200:
+            fail("the projector fragment could not be fetched")
+        slides.append({"name": name, "projector": projector.text, "phone": demo.fragment()})
+        advance(game)
+    if game.state.phase != GamePhase.QUESTION_ACTIVE:
+        fail("the intro did not end on the first question")
+    games.clear()
+    plain = get_or_create_game(PLAIN_SLUG).state.intro_slides
+    games.clear()
+    names = tuple(slide["name"] for slide in slides)
+    if names != INTRO_SLIDES or len(names) != 4:
+        fail(f"expected the four intro slides {INTRO_SLIDES}, the demo quiz shows {names}")
+    if plain != names[:2] + names[3:]:
+        fail(f"a quiz with no log-normal question shows {plain}: the page says it skips slide 3")
+    return {"page": page.text, "qr": qr.content, "slides": slides}
+
+
+def intro_parts(intro: dict, tailwind_src: str) -> tuple[str, str, list[dict]]:
+    """The projector's own document for the preview, the phone fragments as templates
+    for the main page, and each slide's name and title."""
+    page = intro["page"]
+    head = page.split("</head>")[0]
+    styles = re.findall(r"<style>.*?</style>", head, re.DOTALL)
+    if len(styles) != 2:
+        fail(f"expected two <style> blocks in the projector page's head, found {len(styles)}")
+    fonts = one(
+        r'<link href="https://fonts\.googleapis\.com/[^"]+" rel="stylesheet">',
+        head,
+        "font stylesheet",
+    )
+    body = one(r'<body class="([^"]*)">', page, "the projector's <body> tag")
+    main = one(r'<div id="main-content"[^>]*>', page, "the projector's #main-content")
+    qr_uri = "data:image/png;base64," + base64.b64encode(intro["qr"]).decode("ascii")
+
+    templates, phone_templates, listing = [], [], []
+    for index, slide in enumerate(intro["slides"]):
+        name = slide["name"]
+        projector, phone = slide["projector"], slide["phone"]
+        check_fragment(f"projector intro {name}", projector, [f'data-intro="{name}"', "/api/qr?"])
+        check_fragment(f"phone intro {name}", phone, [f'data-intro-slide="{index}"'])
+        for where, fragment in (("projector", projector), ("phone", phone)):
+            if "<script" in fragment:
+                fail(f"the {where} intro slide {name} now has a script; the preview runs none")
+        if re.search(r'\sid="', phone):
+            fail(f"the phone intro slide {name} has an id that could clash with the demo's")
+        # The one change to the projector's markup: a page here can only show an image
+        # that it carries, so the QR code the app serves is put in as data.
+        projector, swapped = re.subn(r'src="/api/qr\?[^"]*"', f'src="{qr_uri}"', projector)
+        if swapped != 1:
+            fail(f"expected one QR image on the projector intro slide {name}, found {swapped}")
+        titles = [node for node in parse_html(phone).walk() if node.tag == "h2"]
+        if len(titles) != 1 or squash(titles[0].text) not in squash(parse_html(projector).text):
+            fail(f"the intro slide {name} has no one title shared by the projector and the phone")
+        title = titles[0]
+        templates.append(f'<template id="slide-{name}">\n{projector.strip()}\n</template>')
+        phone_templates.append(template(f"intro-{name}", phone))
+        listing.append({"name": name, "title": squash(title.text)})
+
+    document = "\n".join(
+        [
+            "<!DOCTYPE html>",
+            '<html lang="en">',
+            "<head>",
+            '    <meta charset="UTF-8">',
+            '    <meta name="viewport" content="width=device-width, initial-scale=1.0">',
+            "    <title>Intro slide, as the projector shows it</title>",
+            "    <!-- Built by tools/tryit/build.py from the app's projector page: its Tailwind build,",
+            "         fonts, styles, <body> class and #main-content, and one fragment per intro slide",
+            "         as the app's own template rendered it. slides-projector.js shows one of them. -->",
+            f'    <script src="{html.escape(tailwind_src, quote=True)}"></script>',
+            '    <link rel="preconnect" href="https://fonts.googleapis.com">',
+            '    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>',
+            f"    {fonts.group(0)}",
+            *[f"    {block}" for block in styles],
+            "    <style>html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; overflow: hidden; }</style>",
+            "</head>",
+            f'<body class="{body.group(1)}">',
+            f"    {main.group(0)}",
+            "    </div>",
+            *templates,
+            '    <script src="slides-projector.js"></script>',
+            "</body>",
+            "</html>",
+            "",
+        ]
+    )
+    return document, "\n".join(phone_templates), listing
+
+
 # ------------------------------------------------------------------ writing the page
 
 
@@ -994,6 +1118,16 @@ def main() -> None:
 
     parts = page_parts(clean["page"])
     styles = app_styles(clean["page"])
+    intro = capture_intro()
+    projector_page, intro_templates, intro_listing = intro_parts(intro, parts["tailwind"])
+    phone_main = one(
+        r'<div id="main-content" class="([^"]*)"', clean["page"], "#main-content class"
+    )
+    last = intro["slides"][-1]
+    if not questions[0].practice or not all(
+        'data-testid="intro-practice"' in last[where] for where in ("projector", "phone")
+    ):
+        fail("the last intro slide no longer shows the practice round that the page describes")
     scripts_js, charts = fragment_scripts(clean, answered)
 
     # Fragments, each checked for the hooks the page relies on.
@@ -1171,7 +1305,13 @@ def main() -> None:
         "SCREEN_CLASS": html.escape(parts["screen_class"], quote=True),
         "MAIN_OPEN": parts["main_open"],
         "LOBBY": clean["lobby"].strip(),
-        "TEMPLATES": "\n".join(templates),
+        "TEMPLATES": "\n".join(templates) + "\n" + intro_templates,
+        "SLIDES_PHONE_CLASS": parts["screen_class"],
+        "SLIDES_PHONE_MAIN_CLASS": phone_main.group(1),
+        "SLIDES_FIRST": intro_listing[0]["name"],
+        "SLIDES_FIRST_TITLE": html.escape(intro_listing[0]["title"]),
+        "SLIDES_COUNT": str(len(intro_listing)),
+        "SLIDES_JSON": json_for_html(intro_listing),
         "COACHING_LINE": html.escape(squash(coaching.text)),
         "SAMPLE_ANSWER": fmt_spaced(sample.answer),
         "OLD_SCALE": fmt_spaced(OLD_SAMPLE_SCALE),
@@ -1202,7 +1342,15 @@ def main() -> None:
     (DIST / "index.html").write_text(page)
     (DIST / "fragment-scripts.js").write_text(scripts_js)
     (DIST / "status.json").write_text(status_text)
-    for name in ("crps.js", "app-port.js", "demo.js", "asks.js"):
+    (DIST / "slides-projector.html").write_text(projector_page)
+    for name in (
+        "crps.js",
+        "app-port.js",
+        "demo.js",
+        "asks.js",
+        "slides.js",
+        "slides-projector.js",
+    ):
         shutil.copyfile(HERE / name, DIST / name)
     for name in parts["static"]:
         source = app_module.STATIC_DIR / name

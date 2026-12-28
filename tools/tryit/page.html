@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Answer screen try-out</title>
-    <meta name="claude:search" content="A try-out of a live quiz's phone answer screen. Pick one of four demo questions, type a best guess and how sure you are against a 30-second timer, then see the correct answer, your points and how a simulated room of players answered. Underneath are the questions still open for the organiser, the decisions already made, a status list of what is tested, and notes for running the quiz. A plain working page for a phone, in light and dark, with the playable screen set in a dark frame.">
+    <meta name="claude:search" content="A try-out of a live quiz's phone answer screen. Pick one of four demo questions, type a best guess and how sure you are against a 30-second timer, then see the correct answer, your points and how a simulated room of players answered. Below it are the quiz's intro slides, to step through as the projector and a phone show them, then the questions still open for the organiser, the decisions already made, a status list of what is tested, and notes for running the quiz. A plain working page for a phone, in light and dark, with the playable screen set in a dark frame.">
     <!-- htmx must not create inline scripts here: demo.js runs the fragments' scripts instead. -->
     <meta name="htmx-config" content='{"allowScriptTags": false}'>
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -129,6 +129,32 @@
         .tk .barbtn { flex: none; min-height: 44px; padding: 0 16px; font: inherit; font-size: 15px; font-weight: 600; color: var(--tk-frame); background: var(--tk-frame-ink); border: 0; border-radius: 10px; cursor: pointer; touch-action: manipulation; }
         .tk.frame-bar :focus-visible, .tk.frame-foot :focus-visible { outline-color: var(--tk-frame-ink); outline-offset: -3px; }
         #tryit-screen { min-height: 300px; }
+
+        /* The intro slides. The projector slide is the app's projector page in a frame of
+           its own (slides-projector.html), 1280 by 720 as on a projector, scaled to fit. */
+        .tk .slide-where { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; max-width: none; }
+        .tk .slide-count { font-family: var(--tk-mono); font-size: 13px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--tk-muted); white-space: nowrap; }
+        .tk .slide-title { font-size: 17px; line-height: 1.3; font-weight: 600; }
+        .stage-frame { box-sizing: border-box; align-self: stretch; min-width: 0; border: 3px solid var(--tk-frame); border-radius: 14px; background: var(--tk-frame); overflow: clip; }
+        .stage-scroll { overflow: hidden; background: #ffffff; }
+        .stage-frame[data-large="true"] .stage-scroll { overflow-x: auto; overscroll-behavior-x: contain; }
+        .stage { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; cursor: zoom-in; }
+        .stage-frame[data-large="true"] .stage { width: max(100%, 960px); cursor: zoom-out; }
+        .stage iframe { position: absolute; top: 0; left: 0; width: 1280px; height: 720px; border: 0; transform-origin: 0 0; pointer-events: none; background: #ffffff; color-scheme: light; }
+        .slides { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+        .tk.slides-nav { position: sticky; bottom: 0; z-index: 5; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 10px; padding: 8px 0; background: var(--tk-page); border-top: 1px solid var(--tk-line); }
+        .tk .nav-where { display: flex; flex-direction: column; align-items: center; }
+        .tk .navbtn { min-height: 48px; padding: 0 12px; font: inherit; font-size: 16px; font-weight: 600; color: var(--tk-accent-ink); background: var(--tk-accent); border: 1.5px solid var(--tk-accent); border-radius: 12px; cursor: pointer; touch-action: manipulation; }
+        .tk .navbtn:disabled { color: var(--tk-muted); background: transparent; border-color: var(--tk-line); cursor: default; }
+        .tk .nav-count { font-family: var(--tk-mono); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; padding: 0 4px; }
+        .tk .nav-dots { display: flex; justify-content: center; gap: 5px; margin-top: 4px; }
+        .tk .nav-dots i { display: block; }
+        .tk .nav-dots i { width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid var(--tk-muted); }
+        .tk .nav-dots i[data-on="true"] { background: var(--tk-accent); border-color: var(--tk-accent); }
+        @media (max-width: 520px) {
+            .stage-frame { margin: 0 -16px; border-left: 0; border-right: 0; border-radius: 0; }
+            .tk.slides-nav { margin: 0 -16px; padding: 8px 16px; }
+        }
         @media (max-width: 520px) {
             /* On a phone the screen fills the width, as the real page does. */
             .frame { align-self: stretch; width: auto; max-width: none; margin: 0 -16px; border-left: 0; border-right: 0; border-radius: 0; }
@@ -239,7 +265,7 @@
     <header class="tk">
         <p class="eyebrow">For the quiz organiser</p>
         <h1>Answer screen try-out</h1>
-        <p>The new answer screen for players&rsquo; phones, playable here before it goes live. You tried it on 28 December. Since then log-normal questions are scored the way you chose, and two things are still open below.</p>
+        <p>The new answer screen for players&rsquo; phones, playable here before it goes live. You tried it on 28 December. Since then log-normal questions are scored the way you chose, the intro slides are rewritten, and three things are still open below.</p>
     </header>
 
     <section class="tk" id="try" aria-labelledby="try-heading">
@@ -269,11 +295,50 @@
 
     <p class="tk small muted" id="what-is-real">Between the two bars is the app&rsquo;s own page, running the app&rsquo;s own code. It follows your phone&rsquo;s light or dark setting, as the real page does. The 40 other players are simulated, and what you type there goes nowhere.</p>
 
-    <!-- Room for a preview of the intro slides: a <section class="tk" id="slides"> goes here.
-         Section numbers come from a CSS counter, so nothing needs renumbering. -->
+    <!-- The intro slides. The two screens are not inside a .tk element: the page's own
+         styles must not reach into the app's markup. -->
+    <section class="slides" id="slides" aria-labelledby="slides-heading" data-slide="[[SLIDES_FIRST]]">
+        <div class="tk">
+            <h2 id="slides-heading"><span class="num"></span> The intro slides</h2>
+            <p>What the host clicks through before the first question, rewritten for the new answer format. First the slide as the room sees it on the projector, then the same moment on a player&rsquo;s phone.</p>
+            <p class="slide-where" id="slide-where" role="status"><span class="slide-count" id="slide-count">Slide 1 of [[SLIDES_COUNT]]</span> <span class="slide-title" id="slide-title">[[SLIDES_FIRST_TITLE]]</span></p>
+        </div>
+
+        <div class="stage-frame" id="stage-frame" data-large="false">
+            <div class="tk frame-bar">
+                <p class="frame-label"><span class="frame-name">Projector</span> <span class="frame-tag">the real slide</span></p>
+                <button type="button" class="barlink" id="slide-large" aria-pressed="false">See it large</button>
+            </div>
+            <div class="stage-scroll" id="stage-scroll">
+                <div class="stage" id="stage">
+                    <iframe id="slide-projector" src="slides-projector.html#[[SLIDES_FIRST]]" title="The intro slide as the projector shows it" width="1280" height="720" scrolling="no" tabindex="-1"></iframe>
+                </div>
+            </div>
+        </div>
+        <p class="tk small muted" id="slide-hint">The slide is drawn for a big screen. To read it on a phone, turn the phone sideways, or tap &ldquo;See it large&rdquo; and scroll sideways.</p>
+
+        <div class="frame" id="slides-frame">
+            <div class="tk frame-bar">
+                <p class="frame-label"><span class="frame-name">Player&rsquo;s screen</span> <span class="frame-tag">the same slide</span></p>
+            </div>
+            <div id="slides-phone" class="[[SLIDES_PHONE_CLASS]]">
+                <div class="[[SLIDES_PHONE_MAIN_CLASS]]" id="slides-phone-main"></div>
+            </div>
+        </div>
+
+        <div class="tk slides-nav" role="group" aria-label="Step through the intro slides">
+            <button type="button" class="navbtn" id="slide-prev" disabled>&larr; Previous</button>
+            <div class="nav-where" aria-hidden="true">
+                <p class="nav-count" id="nav-count">1 / [[SLIDES_COUNT]]</p>
+                <p class="nav-dots" id="nav-dots"></p>
+            </div>
+            <button type="button" class="navbtn" id="slide-next">Next &rarr;</button>
+        </div>
+        <p class="tk small muted">A quiz with no &ldquo;times or divide by&rdquo; question skips slide 3 and shows three slides. Both screens are the app&rsquo;s own pages: the projector is always light, and the phone follows your light or dark setting. On a keyboard, the left and right arrow keys step too.</p>
+    </section>
 
     <section class="tk" id="asks" aria-labelledby="asks-heading">
-        <h2 id="asks-heading"><span class="num"></span> Two things still open</h2>
+        <h2 id="asks-heading"><span class="num"></span> Three things still open</h2>
         <p>Short answers are fine. Each part saves on its own.</p>
         <p class="notice" id="save-notice" role="status">Checking for answers you saved earlier&hellip;</p>
 
@@ -314,6 +379,31 @@
             <div class="field">
                 <label class="label" for="lognormal-list">Questions to mark, one per line</label>
                 <textarea id="lognormal-list" rows="4"></textarea>
+            </div>
+            <div class="save-row">
+                <button type="submit" class="btn" data-role="save" disabled>Save this part</button>
+                <span class="save-msg" data-role="message" role="alert"></span>
+            </div>
+        </form>
+
+        <form class="ask" id="ask-intro-slides" data-doc="intro-slides" novalidate>
+            <div class="ask-head">
+                <h3><span class="letter">F</span> The intro slides</h3>
+                <span class="pill" data-role="state" data-state="empty">Not saved yet</span>
+            </div>
+            <p>You asked for the slides to explain the new format too. They are rewritten: step through them in <a href="#slides">The intro slides</a> above.</p>
+            <p>One thing to know: the &ldquo;practice round&rdquo; part of the last slide appears only when the first question of the quiz is a practice question.</p>
+            <fieldset>
+                <legend>Do the slides say what you want said?</legend>
+                <div class="choices">
+                    <label class="choice"><input type="radio" name="slides" id="slides-yes" value="yes"><span>Yes</span></label>
+                    <label class="choice"><input type="radio" name="slides" id="slides-mostly" value="mostly"><span>Mostly</span></label>
+                    <label class="choice"><input type="radio" name="slides" id="slides-no" value="no"><span>No</span></label>
+                </div>
+            </fieldset>
+            <div class="field">
+                <label class="label" for="slides-change">What to change</label>
+                <textarea id="slides-change" rows="3"></textarea>
             </div>
             <div class="save-row">
                 <button type="submit" class="btn" data-role="save" disabled>Save this part</button>
@@ -486,7 +576,7 @@
         <div class="ask" id="copy-block">
             <div class="save-row">
                 <button type="button" class="btn quiet" id="copy-answers">Copy my answers</button>
-                <span class="small muted" id="copy-msg" role="status">Copies all five parts as plain text, to paste to Claude.</span>
+                <span class="small muted" id="copy-msg" role="status">Copies all six parts as plain text, to paste to Claude.</span>
             </div>
             <div id="copy-box" hidden>
                 <label class="hint" for="copy-text">Your answers as text</label>
@@ -530,11 +620,13 @@
 [[TEMPLATES]]
 
 <script type="application/json" id="tryit-data">[[DATA_JSON]]</script>
+<script type="application/json" id="tryit-slides">[[SLIDES_JSON]]</script>
 <script type="application/json" id="tryit-status">[[STATUS_JSON]]</script>
 <script src="crps.js"></script>
 <script src="app-port.js"></script>
 <script src="fragment-scripts.js"></script>
 <script src="demo.js"></script>
+<script src="slides.js"></script>
 <script src="asks.js"></script>
 <script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
 </body>

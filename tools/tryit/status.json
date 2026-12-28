@@ -1,6 +1,6 @@
 {
-  "updated": "2026-12-28T17:17:00Z",
-  "summary": "Built and tested on a branch. Not merged and not deployed: the quiz at pydata.win still has the old answer screen. On 28 December you chose to score log-normal questions on the log scale; that is built, and the independent checks have been re-run against it.",
+  "updated": "2026-12-28T18:02:00Z",
+  "summary": "Built and tested on a branch. Not merged and not deployed: the quiz at pydata.win still has the old answer screen. On 28 December you chose to score log-normal questions on the log scale; that is built, and the independent checks have been re-run against it. The intro slides are rewritten to explain the new answer format.",
   "facts": [
     {
       "label": "Branch",
@@ -24,8 +24,12 @@
       "value": "Log-normal questions are scored on the log scale. Built the same day."
     },
     {
+      "label": "Intro slides",
+      "value": "Rewritten: four slides, or three for a quiz with no log-normal question."
+    },
+    {
       "label": "Test suite",
-      "value": "853 passed"
+      "value": "971 passed"
     }
   ],
   "targets": [
@@ -55,7 +59,6 @@
   ],
   "limits": [
     "Automated tests run only in Chromium pretending to be iOS Safari and Android Chrome: the build machine has no real WebKit.",
-    "The intro slides still explain only the old format. They are being rewritten, as you asked.",
     "A quiz file from before 28 December with a large Scale on a log-normal question loads without an error and scores far too generously. The checker warns about it only where the question has a Sigma.",
     "Numbers from a million up read as words, such as \"2.67 billion\".",
     "Nothing on the charts says \"log scale\" beyond the tick labels.",

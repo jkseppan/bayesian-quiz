@@ -40,6 +40,10 @@
         {doc: 'second-look', heading: 'E. A second look at the points', fields: [
             {key: 'pointsMakeSense', radio: 'look', label: 'Points on the two log-normal reveals make sense'},
             {key: 'note', id: 'look-note', label: 'Note'}
+        ]},
+        {doc: 'intro-slides', heading: 'F. The intro slides', fields: [
+            {key: 'sayWhatYouWant', radio: 'slides', label: 'The slides say what I want said'},
+            {key: 'whatToChange', id: 'slides-change', label: 'What to change'}
         ]}
     ];
 

@@ -17,8 +17,8 @@ This writes `tools/tryit/dist/` (git-ignored): `index.html` plus the scripts it
 loads by relative path, and `status.json`. Publish every file in that folder.
 The build needs `node` on the path, for the checks below.
 
-Rebuild whenever the participant template, `answer-input.js`, `dist-chart.js`,
-the scoring or the number formatting changes. The build stops with a message
+Rebuild whenever the participant or projector templates, the intro slides,
+`answer-input.js`, `dist-chart.js`, the scoring or the number formatting changes. The build stops with a message
 rather than write a page that disagrees with the app.
 
 ## What is real
@@ -43,6 +43,32 @@ rather than write a page that disagrees with the app.
 - **The inline scripts of the fragments.** Their statements are copied into
   `fragment-scripts.js` and run after each swap, because a published page cannot
   count on creating inline scripts (`htmx-config` turns `allowScriptTags` off).
+
+## The intro slides
+
+The same rule: real templates through the app. `build.py` takes a fresh game
+through the intro and keeps, for each slide, the projector fragment and the
+participant fragment the app renders (`capture_intro`, `intro_parts`).
+
+- **The projector slide** lives in a document of its own, `slides-projector.html`:
+  the projector page's Tailwind build, fonts, `<style>` blocks, `<body>` class and
+  `#main-content`, with one `<template>` per slide. The try-out page shows it in a
+  frame that is always 1280 by 720, so the slide's `vmin` sizes come out as on a
+  projector, and scales the frame to the page (`slides.js`). Being a separate
+  document, its styles cannot reach the rest of the page, nor the page's reach it.
+  One change to the markup: the QR image the app serves from `/api/qr` is put in
+  as data, because a published page can only show images it carries.
+- **The phone slide** is the participant fragment, put in `#slides-phone` with the
+  same scoped styles as the demo's `#tryit-screen`. Neither screen is inside a
+  `.tk` element, so the page's own styles do not touch the app's markup.
+- **Stepping** stands in for the host: Previous / Next (and the arrow keys) show
+  the stored fragment for that slide on both screens. There are no slide
+  transitions here; the app's projector animates them.
+
+The build stops if the slides are no longer the four in `INTRO_SLIDES`, if a quiz
+with no log-normal question does not drop exactly the third, if a slide gains a
+script, or if the last slide loses its practice part (the page describes all of
+these).
 
 ## What stands in
 
@@ -83,6 +109,7 @@ collection `answers`, written only when its Save button is tapped:
 | `answers/practice-wording` | `choice` (stadium / piano / football / own), `choiceText` (the question in words), `ownQuestion`, `coachingLine` (empty keeps the current line) |
 | `answers/low-guess-scoring` | `choice` (leave / log-scale), `choiceText`, `note` |
 | `answers/second-look` | `pointsMakeSense` (yes / no / not sure), `note` |
+| `answers/intro-slides` | `sayWhatYouWant` (yes / mostly / no), `whatToChange` |
 
 Every document also has `schema: 1` and `savedAt` (ISO 8601, UTC). An unanswered
 field is an empty string.
@@ -93,7 +120,8 @@ gives them as plain text.
 
 ### Open and decided
 
-The page shows the open asks first (`second-look`, `lognormal-questions`) and
+The page shows the open asks first (`second-look`, `lognormal-questions`,
+`intro-slides`) and
 then a "Decided" list. To move a part to that list, wrap its form in a
 `<li class="decided" id="decided-<document>">` in `page.html`, as the three there
 are: a line stating the decision, the "Change my answer" button, and the form
@@ -121,6 +149,8 @@ shown under the list.
 | `page.html` | The page, with `[[MARKERS]]` the build fills |
 | `demo.js` | Stand-in server and host |
 | `asks.js` | The asks, the Decided list, saving, copy, status |
+| `slides.js` | The intro slides: stepping, scaling the projector frame, "See it large" |
+| `slides-projector.js` | Runs inside `slides-projector.html` (built): shows one slide |
 | `app-port.js`, `crps.js` | The app's Python in JavaScript, checked at build |
 | `check-port.js` | Node runner the build uses for those checks |
 | `status.json` | Facts for the status section |
