@@ -168,12 +168,17 @@ class TestLognormal:
         assert _messages(report, "error") == ["Answer is not a finite number"]
 
     def test_wide_normal_question_suggests_lognormal(self, tmp_path):
-        text = GOOD.replace("Scale: 5", "Scale: 25") + "Sigma: 17.9\n"
+        text = GOOD.replace("Scale: 5", "Scale: 30") + "Sigma: 25\n"
         report = check_text(text, tmp_path / "q.txt")
         [finding] = report.findings
         assert finding.level == "warning"
         assert finding.line == 6
+        assert "more than 60% of the answer" in finding.message
         assert "consider Distribution: lognormal" in finding.message
+
+    def test_a_sigma_of_half_the_answer_is_not_wide(self, tmp_path):
+        text = GOOD.replace("Scale: 5", "Scale: 25") + "Sigma: 17.9\n"
+        assert check_text(text, tmp_path / "q.txt").findings == []
 
     def test_suggestion_joins_the_scale_warning(self, tmp_path):
         report = check_text(GOOD + "Sigma: 40\n", tmp_path / "q.txt")

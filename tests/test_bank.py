@@ -331,7 +331,6 @@ def test_changing_the_distribution_voids_the_panel_and_the_scale(tool):
     q = tool.questions()["aa-01"]
     assert (q["distribution"], q["writer_sigma"], q["rev"]) == (LOGNORMAL, 3, 2)
     assert (q["panel"], q["sigma"], q["scale"], q["room"], q["flags"]) == ([], None, None, None, [])
-    assert q["status"] == "draft"
 
     tool.estimates("aa-01", (50, 3), (190, 3), (180, 3), name="p2")
     tool("scale")
@@ -341,6 +340,34 @@ def test_changing_the_distribution_voids_the_panel_and_the_scale(tool):
     tool.repair({"id": "aa-01", "action": "fix", "distribution": "normal", "writer_sigma": 60})
     q = tool.questions()["aa-01"]
     assert (q["distribution"], q["panel"], q["scale"]) == (NORMAL, [], None)
+
+
+def test_changing_only_the_distribution_keeps_a_verified_question_verified(tool):
+    question = draft("aa-01", writer_sigma=90)
+    _scaled(tool, question, (50, 60), (190, 80), (180, 90))
+    tool.grade("r1", aa_01=question["answer"])
+    assert tool.questions()["aa-01"]["status"] == "verified"
+    tool.repair({"id": "aa-01", "action": "fix", "distribution": "lognormal", "writer_sigma": 3})
+    q = tool.questions()["aa-01"]
+    assert (q["status"], q["rev"], q["panel"], q["scale"]) == ("verified", 2, [], None)
+    assert [c["rev"] for c in q["checks"]] == [2]  # the check that passed still counts
+    assert not bank_tool._needs_check(q)
+
+    tool.estimates("aa-01", (50, 3), (190, 3), (180, 3), name="p2")
+    tool("scale")
+    tool("build")
+    text = next(tool.root.glob("*.txt")).read_text()
+    assert "Distribution: lognormal" in text
+    assert "independent check passed" in text
+
+
+def test_a_change_to_the_question_with_the_distribution_still_needs_a_check(tool):
+    question = draft("aa-01", writer_sigma=90)
+    _scaled(tool, question, (50, 60), (190, 80), (180, 90))
+    tool.grade("r1", aa_01=question["answer"])
+    tool.repair({"id": "aa-01", "action": "fix", "distribution": "lognormal", "writer_sigma": 3,
+                 "question": "A reworded question?"})
+    assert tool.questions()["aa-01"]["status"] == "draft"
 
 
 def test_a_panel_packet_cut_before_the_change_is_void(tool):

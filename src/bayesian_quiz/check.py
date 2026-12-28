@@ -41,6 +41,9 @@ from bayesian_quiz.state import LOGNORMAL, MAX_FACTOR, Question
 # 0.05 against the clock, and score tables round guesses above 1 to one decimal.
 SMALLEST_COMFORTABLE_SCALE = 0.1
 LARGEST_PLAUSIBLE_FACTOR_SCALE = 1000.0
+# A well-informed sigma above this fraction of a positive answer: answer - sigma to
+# answer + sigma spans more than a factor of four. tools/bank.py flags the same as "wide".
+WIDE_SIGMA = 0.6
 APP_FIELDS = {
     "intro", "question", "answer", "unit", "scale", "factoid", "distribution", "practice",
 }
@@ -192,12 +195,14 @@ def _check_sigma(report: Report, block: QuizBlock, question: Question) -> float 
 
 def _lognormal_advice(question: Question, sigma: float) -> str | None:
     """Advice for a normal question that would be easier to answer as a lognormal one."""
-    if question.distribution == LOGNORMAL or not 0 < question.answer <= 2 * sigma:
+    if question.distribution == LOGNORMAL or question.answer <= 0:
+        return None
+    if sigma <= WIDE_SIGMA * question.answer:
         return None
     return (
-        f"Sigma {_format_number(sigma)} is at least half of the answer, so plausible guesses"
-        " probably span orders of magnitude: consider Distribution: lognormal"
-        " (Sigma is then a factor, such as 3)"
+        f"Sigma {_format_number(sigma)} is more than {WIDE_SIGMA:.0%} of the answer, so"
+        " sensible guesses differ by more than a factor of four:"
+        " consider Distribution: lognormal (Sigma is then a factor, such as 3)"
     )
 
 

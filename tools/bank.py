@@ -37,7 +37,8 @@ question into a lognormal one, `repair` it with a file such as
     [{"id": "py-01", "action": "fix", "distribution": "lognormal", "writer_sigma": 3,
       "reason": "guesses span orders of magnitude"}]
 
-and send it through `packets`, `grade`, `panel` and `scale` again.
+and send it through `panel` and `scale` again. A verified question stays verified: its
+answer has not changed, only the way players give theirs.
 """
 
 import argparse
@@ -488,6 +489,13 @@ def cmd_repair(bank: Bank, args) -> None:
                     print(f"-- {q['id']}: repair rejected: {'; '.join(problems)}")
                     tally["rejected"] += 1
                     continue
+                # Only the way players answer changes: the question and its answer are as
+                # the checker saw them, so a passed check stands.
+                format_only = (
+                    "distribution" in changed
+                    and changed.keys() <= {"distribution", "writer_sigma"}
+                    and q["status"] == "verified"
+                )
                 for name, value in changed.items():
                     q[name] = _one_line(value) if isinstance(value, str) else value
                 q["answer"] = float(q["answer"])
@@ -501,7 +509,12 @@ def cmd_repair(bank: Bank, args) -> None:
                     for estimate in q["panel"]:
                         if estimate["rev"] == q["rev"] - 1:
                             estimate["rev"] = q["rev"]
-                q["status"] = "draft"
+                if format_only:
+                    for check in q["checks"]:
+                        if check["rev"] == q["rev"] - 1:
+                            check["rev"] = q["rev"]
+                else:
+                    q["status"] = "draft"
             else:
                 continue
             tally[action] += 1
