@@ -40,6 +40,7 @@ from bayesian_quiz.state import LOGNORMAL, MAX_FACTOR, Question
 # The answer screen takes any decimal, but a Scale below this means typing numbers such as
 # 0.05 against the clock, and score tables round guesses above 1 to one decimal.
 SMALLEST_COMFORTABLE_SCALE = 0.1
+LARGEST_PLAUSIBLE_FACTOR_SCALE = 1000.0
 APP_FIELDS = {
     "intro", "question", "answer", "unit", "scale", "factoid", "distribution", "practice",
 }
@@ -214,6 +215,16 @@ def _check_scale(report: Report, block: QuizBlock, question: Question, *, verbos
         )
     sigma = _check_sigma(report, block, question)
     if sigma is None:
+        # Without a Sigma there is no room to simulate, but a Scale left over from
+        # scoring in the question's own units still stands out: no factor is that big.
+        if lognormal and scale > LARGEST_PLAUSIBLE_FACTOR_SCALE:
+            report.warn(
+                block.field_lines.get("scale", block.line),
+                f"Scale {_format_number(scale)} is a factor on a lognormal question:"
+                " a guess that many times too high or too low would still score about 37"
+                " points. If it was meant in the question's own units, replace it with a"
+                " factor such as 5, or add Sigma to get a suggestion",
+            )
         return
     mode = {"distribution": question.distribution, "answer": question.answer}
     room = simulate_room(sigma, scale, **mode)

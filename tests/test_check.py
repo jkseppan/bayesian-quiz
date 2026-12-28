@@ -138,6 +138,16 @@ class TestLognormal:
         assert "factor" in error
         assert "more than 1" in error
 
+    def test_a_scale_in_the_questions_own_units_stands_out_without_sigma(self, tmp_path):
+        text = LOGNORMAL.replace("Scale: 5", "Scale: 4000")
+        [warning] = _messages(check_text(text, tmp_path / "q.txt"), "warning")
+        assert "Scale 4000 is a factor" in warning
+        assert "question's own units" in warning
+
+    def test_a_large_but_plausible_factor_is_quiet_without_sigma(self, tmp_path):
+        text = LOGNORMAL.replace("Scale: 5", "Scale: 100")
+        assert _messages(check_text(text, tmp_path / "q.txt"), "warning") == []
+
     def test_missing_scale_says_ten_is_a_factor(self, tmp_path):
         text = LOGNORMAL.replace("Scale: 5\n", "")
         [warning] = _messages(check_text(text, tmp_path / "q.txt"), "warning")
