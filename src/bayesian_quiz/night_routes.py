@@ -14,6 +14,23 @@ templates.env.globals["personal_report_view"] = calibration.personal_view_from_s
 _TRUE = {"1", "true", "yes", "on"}
 
 
+def screen_stamp(state) -> str:
+    """Names the screen a page shows: it changes whenever the pages are told to redraw."""
+    return (f"{state.phase.value}-{state.current_question_index}-{state.intro_slide}"
+            f"-{int(state.show_report)}")
+
+
+templates.env.globals["screen_stamp"] = screen_stamp
+
+
+@app.get("/api/stamp")
+async def stamp(request: Request):
+    """Which screen is live now. A page asks when its event stream (re)connects, and fetches
+    the screen again if a change slipped past it (see static/draft-keeper.js)."""
+    _slug, game = _get_game(request)
+    return {"stamp": screen_stamp(game.state)}
+
+
 @app.get("/api/night", dependencies=[Depends(_require_quizmaster)])
 async def night(request: Request):
     """The live game as a night file (``bayesian-quiz-night/1``): answers included."""

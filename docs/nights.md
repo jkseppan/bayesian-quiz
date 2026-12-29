@@ -72,6 +72,12 @@ script (`static/draft-keeper.js`) keeps what the player had typed:
   with no further tap, if the question is still open. Meanwhile the phone says "Not sent
   yet: the quiz is not answering. Your answer is kept and will be sent by itself."
 
+Every time a page's event stream connects, the same script asks `/api/stamp` which screen
+is live and fetches it if the page shows another one. That covers a phase change that
+falls between drawing a page and connecting its stream, which is most likely right after
+a restart, when every page reloads at once. It also redraws the player count on a phone
+waiting in the lobby when someone joins.
+
 A night is **not** resumed when
 
 - it was reset (the reset started a new night, and that one is resumed);
@@ -168,7 +174,7 @@ For one player that is an exact binomial interval and an order-statistic interva
 need no assumption about the shape of the errors; ten answers bound very little, and the
 phone says so. For the room, the interval counts each question and each player as one
 cluster (ten questions are ten clusters, not 500 independent answers). Practice questions
-are left out. The statistics and their limits are documented in
+are left out, and so are players who never answered. The statistics and their limits are documented in
 `src/bayesian_quiz/calibration.py`; `tools/calibration_coverage.py` is the simulation that
 checks the coverage of the intervals.
 

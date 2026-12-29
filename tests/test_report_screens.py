@@ -74,7 +74,8 @@ def test_report_endpoint_matches_the_night_file():
     assert report == calibration.report_from_night(night)
     assert report == calibration.report_from_state(games[SLUG].state)
     assert report["room"]["n_answers"] == len(PLAYERS) * 5
-    by_nickname = {p["nickname"]: report["players"][p["id"]] for p in night["players"]}
+    by_nickname = {p["nickname"]: report["players"].get(p["id"]) for p in night["players"]}
+    assert by_nickname["lurker"] is None  # never answered: not in the report
     assert by_nickname["ada"]["hits"] == 5
     assert by_nickname["alan"]["hits"] == 0
 
@@ -196,3 +197,38 @@ def test_cli_report_and_anonymised_export(tmp_path, capsys):
     )
 
     assert night_cli.main(["export", str(night_file), "--anonymised"]) == 2
+
+
+def test_every_page_names_the_screen_it_shows():
+    """Pages ask /api/stamp when their event stream connects, and redraw if it differs."""
+    host = TestClient(app)
+
+    def live() -> str:
+        return host.get(f"/api/stamp?{SLUG}").json()["stamp"]
+
+    def on_pages() -> set[str]:
+        pages = [host.get(f"/projector?{SLUG}").text, host.get(f"/play?{SLUG}").text,
+                 host.get(f"/control?{SLUG}", auth=_AUTH).text]
+        found = set()
+        for page in pages:
+            match = re.search(r'draft-keeper\.js[^"]*" data-stamp="([^"]+)" '
+                              rf'data-stamp-url="/api/stamp\?{SLUG}"', page)
+            assert match, "the page does not carry its stamp"
+            found.add(match.group(1))
+        return found
+
+    seen = [live()]
+    assert on_pages() == {seen[0]}
+    host.post(f"/api/start-quiz?{SLUG}", auth=_AUTH)
+    for _ in range(8):  # intro slides, then the first question
+        seen.append(live())
+        assert on_pages() == {seen[-1]}
+        host.post(f"/api/advance?{SLUG}", auth=_AUTH)
+    assert len(set(seen)) == len(seen)  # every screen has its own name
+
+
+def test_the_stamp_changes_with_the_room_report():
+    host, _ = _play_to_end()
+    before = host.get(f"/api/stamp?{SLUG}").json()["stamp"]
+    host.post(f"/api/show-report?{SLUG}", data={"show": "1"}, auth=_AUTH)
+    assert host.get(f"/api/stamp?{SLUG}").json()["stamp"] != before

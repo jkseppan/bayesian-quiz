@@ -7,6 +7,10 @@
 //    as the server answers again, with no further tap.
 // 3. If the event stream has given up for good (a proxy answered for the dead
 //    server), the page reloads once the server is healthy.
+// 4. Every time the event stream (re)connects, the page asks which screen is
+//    live. A change that fell between drawing the page and connecting (all
+//    pages reload at once after a restart) is fetched as if its event had come.
+// 5. A phone waiting in the lobby redraws its player count when someone joins.
 //
 // It works on the DOM only: the form that holds inputs named "mu" and "sigma",
 // the heading of the question, and htmx's events. It knows nothing about how
@@ -26,6 +30,10 @@
     var flying = [];              // the xhrs of submits that may still be on their way
     var probing = false;
     var resendTimer = null;
+    var script = doc.currentScript;
+    var stamp = script ? script.getAttribute('data-stamp') : null;       // the screen shown
+    var stampUrl = script ? script.getAttribute('data-stamp-url') : null;
+    var catching = false;         // the phase_changed being dispatched is our own
 
     // ------------------------------------------------------------- storage
 
@@ -211,6 +219,39 @@
             global.location.reload();
         });
     }
+
+    // ------------------------------------------------- the screen that is live
+
+    // Fetch the live screen, the way a phase_changed event from the server does.
+    function catchUp() {
+        var stream = doc.getElementById('sse');
+        if (!stream) return;
+        catching = true;
+        try { stream.dispatchEvent(new CustomEvent('phase_changed', {bubbles: true})); }
+        finally { catching = false; }
+    }
+
+    // Ask which screen is live. `redraw`: fetch it if it is not the one shown.
+    function askStamp(redraw) {
+        if (!stampUrl || stamp === null || !global.fetch) return;
+        global.fetch(stampUrl, {cache: 'no-store'}).then(function (response) {
+            return response.ok ? response.json() : null;
+        }).then(function (body) {
+            if (!body || typeof body.stamp !== 'string' || body.stamp === stamp) return;
+            stamp = body.stamp;
+            if (redraw) catchUp();
+        }, function () { /* the server is away: the next connect asks again */ });
+    }
+
+    doc.addEventListener('connected', function () { askStamp(true); });
+    // A change the server announced: htmx fetches the screen, we note its name.
+    doc.addEventListener('phase_changed', function () { if (!catching) askStamp(false); });
+    doc.addEventListener('participant_joined', function () {
+        var main = doc.getElementById('main-content');
+        var url = main && main.getAttribute('hx-get');
+        if (stamp && stamp.indexOf('lobby-') === 0 && url && url.indexOf('/fragments/participant') === 0
+                && !main.querySelector('form, input')) catchUp();
+    });
 
     // ------------------------------------------------------------- events
 

@@ -318,16 +318,15 @@ def test_lognormal_answers_use_the_log_scale():
     assert players["c"]["hits"] == 1     # on the linear scale 1.5 would have missed by miles
 
 
-def test_unusable_answers_are_skipped_and_empty_players_are_kept():
+def test_unusable_answers_are_skipped_and_players_without_answers_are_left_out():
     night = make_night(players=6, questions=6, seed=3, missing=0.0)
     night["players"][0]["answers"][0]["sigma"] = 0          # cannot be scored
     night["players"][0]["answers"].append({"question": 99, "mu": 1, "sigma": 1})  # no such question
     night["players"][1]["answers"] = []
     report = report_from_night(night)
     assert report["players"][night["players"][0]["id"]]["n_answers"] == 5
-    empty = report["players"][night["players"][1]["id"]]
-    assert empty["n_answers"] == 0
-    assert empty["hit68"]["estimate"] is None
+    assert night["players"][1]["id"] not in report["players"]
+    assert len(report["players"]) == 5
     assert report["room"]["n_players"] == 5
     assert report["room"]["n_answers"] == 5 + 4 * 6
 

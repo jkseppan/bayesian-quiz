@@ -30,5 +30,5 @@
         {% include "fragments/quizmaster.html" %}
     </div>
 </div>
-<script src="{{ static_url('draft-keeper.js') }}"></script>
+<script src="{{ static_url('draft-keeper.js') }}" data-stamp="{{ screen_stamp(game) }}" data-stamp-url="/api/stamp?{{ slug }}"></script>
 {% endblock %}

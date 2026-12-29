@@ -614,7 +614,8 @@ def report_from_night(night: dict) -> dict:
         "format": FORMAT,
         "level": LEVEL,
         "room": room_stats(data.triples()),
-        "players": {pid: player_stats(a.z for a in answers) for pid, answers in data.players},
+        "players": {pid: player_stats(a.z for a in answers)
+                    for pid, answers in data.players if answers},
     }
 
 
