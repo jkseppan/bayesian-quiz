@@ -24,4 +24,5 @@
 <div id="main-content" class="max-w-md mx-auto" hx-get="/fragments/participant?{{ slug }}" hx-trigger="phase_changed from:#sse" hx-swap="innerHTML">
     {% include "fragments/participant.html" %}
 </div>
+<script src="{{ static_url('draft-keeper.js') }}"></script>
 {% endblock %}

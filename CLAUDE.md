@@ -249,3 +249,16 @@ Unknown fields are ignored by the app; the checker understands `Sigma`, `Source`
 - Historical score tracking
 - "Wisdom of the crowd" — show how group median compares to correct answer
 - Calibration stats — are participants generally overconfident or underconfident?
+
+## Recorded Nights
+
+Every join, estimate, phase change and report toggle is appended to a journal under `NIGHTS_DIR` (default `nights/`, git-ignored: it holds answers and nicknames) before the response is sent. After a restart the game resumes exactly: same players and cookies, estimates, phase, scores and leaderboard order, and the countdown continues from where it stopped (only time the server was up counts). `NIGHT_RESUME_HOURS` (default 12) is how old a night may be and still resume.
+
+- `src/bayesian_quiz/nights.py` — journal, `RecordedGameManager`, restore, night export, replay
+- `src/bayesian_quiz/night_routes.py` — `/api/night`, `/api/report`, `/api/show-report`
+- `src/bayesian_quiz/night_cli.py` — `bayesian-quiz-night list | export | replay | report` (`just nights`, `just exe-nights`)
+- `src/bayesian_quiz/calibration.py` — calibration statistics with honest intervals; `fragments/report_room.html` (projector, END, switched on by the quizmaster) and `fragments/report_personal.html` (phone, END)
+- `src/bayesian_quiz/dataset.py` — anonymised export; `tools/deck.py` — talk deck from night files
+- `src/bayesian_quiz/static/draft-keeper.js` — keeps a typed answer across an outage and reloads a page whose event stream died
+
+Records describe the resulting state, not the command, so restore never replays game logic; scores are recomputed through the manager's own scoring. Never commit a journal or a night file. Details: `docs/nights.md`.

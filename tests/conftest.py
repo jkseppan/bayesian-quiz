@@ -1,12 +1,27 @@
+import atexit
 import os
+import shutil
+import tempfile
 
 # Force, don't setdefault: a QUIZMASTER_PASS exported in the developer's shell
 # would otherwise be baked into the app at import time and break auth in tests.
 os.environ["QUIZMASTER_PASS"] = "test-password"
 
+# Recorded nights hold answers and nicknames: tests never write them into the repository.
+# This directory is for whatever runs outside a test; each test gets its own (see below).
+os.environ["NIGHTS_DIR"] = tempfile.mkdtemp(prefix="bayesian-quiz-nights-")
+
 import pytest
 
 from bayesian_quiz.state import GameManager, GamePhase
+
+atexit.register(shutil.rmtree, os.environ["NIGHTS_DIR"], ignore_errors=True)
+
+
+@pytest.fixture(autouse=True)
+def _nights_dir(tmp_path, monkeypatch):
+    """Every test records into a directory of its own, so no test resumes another's night."""
+    monkeypatch.setenv("NIGHTS_DIR", str(tmp_path / "nights"))
 
 
 @pytest.fixture

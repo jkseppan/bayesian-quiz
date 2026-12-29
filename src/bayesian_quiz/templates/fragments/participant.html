@@ -544,6 +544,9 @@
     </div>
 </div>
 
+    {% set personal_report = personal_report_view(game, participant.id) %}
+    {% include "fragments/report_personal.html" %}
+
     <div class="mt-8 flex flex-col items-center gap-3">
         <a href="https://helsinki-python.github.io/discord" class="flex items-center gap-2 px-5 py-3 rounded-xl bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-medium hover:bg-indigo-100 dark:hover:bg-indigo-900 transition-colors">
             <span>&#128172;</span> Join <strong>#pydata-helsinki</strong> on Discord

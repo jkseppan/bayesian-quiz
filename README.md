@@ -303,3 +303,19 @@ hyphens, 1–64 characters.
   restart is needed (no `QUIZ_*` env-var trick required).
 - The quizmaster password is provisioned via `systemd-creds` rather than a
   platform secret store.
+
+## Recorded nights and calibration reports
+
+Every quiz night is recorded to `nights/` (git-ignored) as it happens, so a crash or a
+restart mid-game loses nothing: the game resumes with the same players, answers, phase,
+scores and remaining time. At the end of the game the quizmaster can show the room's
+calibration report on the projector, and each player gets their own on their phone.
+
+```bash
+just nights                      # list recorded nights
+just nights report myquiz        # how well calibrated the room was
+just nights export myquiz -o night.json
+uv run tools/deck.py night.json -o deck.html   # a talk deck from the night's data
+```
+
+See [docs/nights.md](docs/nights.md).

@@ -6,6 +6,9 @@ quizzes/*.txt
 # Private question bank (answers!) — never commit
 bank/
 
+# Recorded quiz nights (answers and nicknames!) — never commit
+nights/
+
 # Fetch scripts for real quizzes compute the answers: keep them out too
 quizzes/fetch/*
 !quizzes/fetch/quizfetch.py

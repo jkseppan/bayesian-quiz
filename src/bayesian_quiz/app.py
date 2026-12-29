@@ -41,6 +41,8 @@ from .state import (
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
+    from .nights import wake_streams_on_signal  # or SIGTERM waits for the event streams
+    wake_streams_on_signal(games)
     yield
     for gm in games.values():
         await gm.shutdown()
@@ -634,6 +636,8 @@ async def qr_code(request: Request):
     img.save(buf, format="PNG")
     return Response(content=buf.getvalue(), media_type="image/png")
 
+
+from . import night_routes  # noqa: E402, F401  (registers /api/night and /api/show-report)
 
 # --- Dev server entry point ---
 

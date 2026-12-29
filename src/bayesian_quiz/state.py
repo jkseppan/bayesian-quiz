@@ -85,6 +85,7 @@ class GameState:
 
     phase: GamePhase = GamePhase.LOBBY
     intro_slide: int = 0
+    show_report: bool = False  # END only: the projector shows the room's calibration report
     questions: list[Question] = field(default_factory=list)
     current_question_index: int = 0
     participants: dict[str, Participant] = field(default_factory=dict)
@@ -323,6 +324,7 @@ games: dict[str, GameManager] = {}
 
 def get_or_create_game(slug: str) -> GameManager:
     if slug not in games:
+        from bayesian_quiz.nights import open_game  # journals the game, resumes a night
         from bayesian_quiz.questions import load_quiz
-        games[slug] = GameManager(load_quiz(slug), slug=slug)
+        games[slug] = open_game(load_quiz(slug), slug=slug)
     return games[slug]
