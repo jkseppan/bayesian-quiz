@@ -213,8 +213,6 @@ def cmd_report(args: argparse.Namespace) -> int:
         room = report["room"]
         words = calibration.room_sentences(room)
         print(f"{night.get('slug', name)} {night.get('night_id', '')}".rstrip())
-        print(f"  {room['n_answers']} answers from {room['n_players']} players "
-              f"on {room['n_questions']} questions")
         print(f"  {words['headline']}")
         for sentence in words["sentences"]:
             print(f"  {sentence}")

@@ -31,6 +31,7 @@ memory, the failure is logged, and the next write that works stores a snapshot.
 
 import asyncio
 import dataclasses
+import hashlib
 import json
 import logging
 import os
@@ -606,6 +607,15 @@ class RecordedGameManager(GameManager):
             self._journal.append([self._night.header_record()])
         except Exception as exc:
             self._complain(exc)
+        self._name_state_after_night()
+
+    def _name_state_after_night(self) -> None:
+        """Where the game state carries an id of its own (``run_id``, which pages use to
+        tell whether they show the current screen), derive it from the night, so that a
+        resumed night is the same run and not a new one."""
+        if hasattr(self.state, "run_id"):
+            digest = hashlib.sha256(self._night.night_id.encode()).hexdigest()
+            self.state.run_id = digest[:12]
 
     @property
     def night_id(self) -> str:
@@ -844,6 +854,7 @@ class RecordedGameManager(GameManager):
         self._night = night
         self._journal = Journal(night.path, started=True)
         self._dirty = False
+        self._name_state_after_night()
         now_questions = [question_to_dict(q) for q in self.state.questions]
         if now_questions != night.questions:
             logger.warning("Night %s resumes with a changed quiz file", night.night_id)
