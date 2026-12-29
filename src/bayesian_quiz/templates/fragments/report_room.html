@@ -1,0 +1,84 @@
+{#
+  The room's calibration report, for the projector at the end of the game.
+
+  Expects one variable: `room_report`, the dict returned by
+  `bayesian_quiz.calibration.room_view(night)` or `room_view_from_state(game.state)`.
+  All numbers, sentences and chart geometry come from there; this file only places them.
+  Names nobody. Light mode, sizes in vmin like the rest of the projector.
+#}
+<div data-testid="room-report" class="flex-1 flex flex-col items-center justify-center px-[4vmin] py-[2.5vmin]">
+    <p class="text-[2.4vmin] font-mono uppercase tracking-[0.2em] text-slate-500 mb-[1.2vmin]">How sure were we?</p>
+
+    {% if not room_report.ready %}
+    <h2 class="text-[5vmin] font-bold text-center">{{ room_report.headline }}</h2>
+    {% else %}
+    <h2 class="text-[5.4vmin] font-bold text-center leading-[1.15] max-w-[170vmin]">
+        {{ room_report.headline_before }}
+        <span class="font-mono text-indigo-600 whitespace-nowrap">{{ room_report.headline_figure }}</span>
+        {{ room_report.headline_after }}
+    </h2>
+    {% for sentence in room_report.sentences %}
+    <p class="text-[3.3vmin] text-slate-700 text-center mt-[1.2vmin] max-w-[160vmin]">{{ sentence }}</p>
+    {% endfor %}
+
+    {% if room_report.coverage_chart and room_report.pit_chart %}
+    <div class="flex items-stretch justify-center gap-[5vmin] mt-[2.6vmin] w-full max-w-[172vmin]">
+        {% set c = room_report.coverage_chart %}
+        <figure class="flex-1 min-w-0 flex flex-col items-center">
+            <figcaption class="text-[2.7vmin] font-semibold text-slate-900 mb-[0.6vmin]">{{ c.title }}</figcaption>
+            <svg viewBox="0 0 {{ c.width }} {{ c.height }}" class="w-full h-auto max-h-[50vmin]" role="img" aria-label="{{ c.title }}">
+                {% for tick in c.ticks %}
+                <line x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ tick.y }}" y2="{{ tick.y }}" class="{{ 'stroke-slate-400' if loop.first else 'stroke-slate-200' }}" stroke-width="1.5"/>
+                <text x="{{ c.left - 10 }}" y="{{ tick.y + 7 }}" text-anchor="end" class="fill-slate-500 font-mono" font-size="20">{{ tick.label }}</text>
+                {% endfor %}
+                {% for bar in c.bars %}
+                <g>
+                    <title>{{ bar.title }}</title>
+                    <path d="{{ bar.path }}" class="fill-indigo-500"/>
+                    {% if bar.low_y is not none and bar.high_y is not none %}
+                    <line x1="{{ bar.cx }}" x2="{{ bar.cx }}" y1="{{ bar.low_y }}" y2="{{ bar.high_y }}" class="stroke-indigo-950" stroke-width="3" stroke-linecap="round"/>
+                    {% endif %}
+                    <line x1="{{ bar.target_x1 }}" x2="{{ bar.target_x2 }}" y1="{{ bar.target_y }}" y2="{{ bar.target_y }}" class="stroke-slate-900" stroke-width="4" stroke-dasharray="9 6"/>
+                    <text x="{{ bar.cx }}" y="{{ bar.value_y }}" text-anchor="middle" class="fill-slate-900 font-mono" font-size="25" font-weight="600">{{ bar.value }}</text>
+                    <text x="{{ bar.cx }}" y="{{ c.label_y }}" text-anchor="middle" class="fill-slate-600 font-mono" font-size="22">{{ bar.label }}</text>
+                </g>
+                {% endfor %}
+                <text x="{{ c.mid_x }}" y="{{ c.caption_y }}" text-anchor="middle" class="fill-slate-500" font-size="21">{{ c.x_label }}</text>
+            </svg>
+            <p class="flex items-center gap-[2.4vmin] text-[2.1vmin] text-slate-600 mt-[0.4vmin]">
+                <span class="flex items-center gap-[0.8vmin]"><span class="inline-block w-[2vmin] h-[2vmin] rounded-sm bg-indigo-500"></span>{{ c.legend_bar }}</span>
+                <span class="flex items-center gap-[0.8vmin]"><span class="inline-block w-[0.4vmin] h-[2.4vmin] rounded-full bg-indigo-950"></span>95% interval</span>
+                <span class="flex items-center gap-[0.8vmin]"><span class="inline-block w-[3.2vmin] border-t-[0.45vmin] border-dashed border-slate-900"></span>{{ c.legend_target }}</span>
+            </p>
+        </figure>
+
+        {% set h = room_report.pit_chart %}
+        <figure class="flex-1 min-w-0 flex flex-col items-center">
+            <figcaption class="text-[2.7vmin] font-semibold text-slate-900 mb-[0.6vmin]">{{ h.title }}</figcaption>
+            <svg viewBox="0 0 {{ h.width }} {{ h.height }}" class="w-full h-auto max-h-[50vmin]" role="img" aria-label="{{ h.title }}">
+                {% for tick in h.ticks %}
+                <line x1="{{ h.left }}" x2="{{ h.right }}" y1="{{ tick.y }}" y2="{{ tick.y }}" class="{{ 'stroke-slate-400' if loop.first else 'stroke-slate-200' }}" stroke-width="1.5"/>
+                <text x="{{ h.left - 10 }}" y="{{ tick.y + 7 }}" text-anchor="end" class="fill-slate-500 font-mono" font-size="20">{{ tick.label }}</text>
+                {% endfor %}
+                {% for bar in h.bars %}
+                <path d="{{ bar.path }}" class="fill-indigo-500"><title>{{ bar.title }}</title></path>
+                {% endfor %}
+                <line x1="{{ h.left }}" x2="{{ h.right }}" y1="{{ h.expected_y }}" y2="{{ h.expected_y }}" class="stroke-slate-900" stroke-width="4" stroke-dasharray="9 6"/>
+                <text x="{{ h.left + 4 }}" y="{{ h.label_y }}" text-anchor="start" class="fill-slate-600" font-size="22">{{ h.label_low }}</text>
+                <text x="{{ h.mid_x }}" y="{{ h.label_y }}" text-anchor="middle" class="fill-slate-600" font-size="22">{{ h.label_mid }}</text>
+                <text x="{{ h.right - 4 }}" y="{{ h.label_y }}" text-anchor="end" class="fill-slate-600" font-size="22">{{ h.label_high }}</text>
+                <text x="{{ h.mid_x }}" y="{{ h.caption_y }}" text-anchor="middle" class="fill-slate-500" font-size="21">{{ h.x_label }}</text>
+            </svg>
+            <p class="flex items-center gap-[2.4vmin] text-[2.1vmin] text-slate-600 mt-[0.4vmin]">
+                <span class="flex items-center gap-[0.8vmin]"><span class="inline-block w-[2vmin] h-[2vmin] rounded-sm bg-indigo-500"></span>{{ h.legend_bar }}</span>
+                <span class="flex items-center gap-[0.8vmin]"><span class="inline-block w-[3.2vmin] border-t-[0.45vmin] border-dashed border-slate-900"></span>{{ h.expected_label }}</span>
+            </p>
+        </figure>
+    </div>
+    {% endif %}
+    {% endif %}
+
+    {% if room_report.footnote %}
+    <p class="text-[1.9vmin] text-slate-500 text-center mt-[1.6vmin] max-w-[170vmin]">{{ room_report.footnote }}</p>
+    {% endif %}
+</div>

@@ -626,6 +626,11 @@
     </div>
 </div>
 
+{% elif game.phase.value == "end" and game.show_report %}
+<!-- Room calibration report, switched on by the quizmaster -->
+{% set room_report = room_report_view(game) %}
+{% include "fragments/report_room.html" %}
+
 {% elif game.phase.value == "end" %}
 <!-- Game over -->
 <div class="flex-1 flex flex-col items-center justify-center px-[4vmin] py-[3vmin]">

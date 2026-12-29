@@ -27,7 +27,7 @@ WorkingDirectory=/opt/bayesian-quiz
 LoadCredentialEncrypted=quizmaster_pass:/etc/credstore.encrypted/quizmaster_pass
 Environment=QUIZMASTER_PASS_FILE=%d/quizmaster_pass
 Environment=JOIN_DOMAIN=${JOIN_DOMAIN}
-ExecStart=/usr/local/bin/uv run uvicorn bayesian_quiz.app:app --host 0.0.0.0 --port 8000
+ExecStart=/usr/local/bin/uv run uvicorn bayesian_quiz.app:app --host 0.0.0.0 --port 8000 --timeout-graceful-shutdown 5
 Restart=always
 RestartSec=3
 

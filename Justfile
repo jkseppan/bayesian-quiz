@@ -78,3 +78,13 @@ exe-rm:
 
 exe-ssh:
     ssh {{vm}}.exe.xyz
+
+# --- Recorded quiz nights (see docs/nights.md) ---
+
+# List the nights recorded on this machine, or replay / export one: `just nights replay sample`
+nights *args='list':
+    uv run bayesian-quiz-night {{args}}
+
+# The same on the VM: `just exe-nights`, `just exe-nights export sample > night.json`
+exe-nights *args='list':
+    ssh {{vm}}.exe.xyz 'cd /opt/bayesian-quiz && uv run --frozen bayesian-quiz-night {{args}}'
